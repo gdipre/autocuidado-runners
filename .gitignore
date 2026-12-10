@@ -1,0 +1,11 @@
+# Datos con respuestas de la encuesta: no se suben
+*.xlsx
+*.csv
+*.json
+datos/
+tablas/
+v3/
+graficos/
+.Rhistory
+.RData
+.Rproj.user/
