@@ -1,14 +1,14 @@
 # =============================================================================
 # ejecutar_informe_final.R
-# Reproduce todas las cifras, tablas y gráficos del informe final, desde la
-# encuesta original.
+# Reproduce todas las cifras, tablas y gráficos del informe final a partir de
+# la base publicada de las 205 participantes.
 #
 # USO (desde la carpeta raíz del repositorio):
 #   Rscript codigo/ejecutar_informe_final.R
 # o en RStudio, con el directorio de trabajo en la raíz del repositorio:
 #   source("codigo/ejecutar_informe_final.R", encoding = "UTF-8")
 #
-# Entrada:  datos/Encuesta (respuestas) (1).xlsx  (no se incluye en el repositorio)
+# Entrada:  datos/Encuesta (respuestas) (1).xlsx  (205 participantes, una hoja)
 #           Se puede usar otra ruta con la variable de entorno RUTA_ENCUESTA.
 # Salidas:  salidas/ (o la carpeta de la variable de entorno SALIDA)
 #             tablas/*.csv, tablas/valores_informe.csv, graficos/*.png,
@@ -36,7 +36,7 @@ RUTA_ENCUESTA <- Sys.getenv("RUTA_ENCUESTA", file.path("datos", "Encuesta (respu
 SALIDA        <- Sys.getenv("SALIDA", "salidas")
 dir.create(SALIDA, showWarnings = FALSE, recursive = TRUE)
 
-# 1. Base de trabajo (815 registros). Su salida por consola va a un log.
+# 1. Base de trabajo. Su salida por consola va a un log.
 log_prep <- capture.output(source(file.path("codigo", "01_preparacion_base.R"), encoding = "UTF-8"))
 writeLines(log_prep, file.path(SALIDA, "log_preparacion.txt"), useBytes = TRUE)
 cat("Base de trabajo: ", nrow(d), " registros x ", ncol(d), " columnas. Controles: ",

@@ -5,8 +5,8 @@
 # Estudio «Conductas de autocuidado de salud de las mujeres runners asociadas a su
 # práctica deportiva desde un enfoque interdisciplinario».
 #
-# Lee la encuesta original (solo lectura) y arma la base de trabajo `d`
-# (815 registros): nombres cortos, limpieza, variables de selección de la muestra
+# Lee la base publicada (solo lectura; 205 participantes) y arma la base de
+# trabajo `d`: nombres cortos, limpieza, variables de selección de la muestra
 # (SEL_*), variables analíticas (U_*, DIST_*, ACP_*, PYR_*, FUE_*, LES_*, INC_*...)
 # y controles de calidad (QCDF).
 #
@@ -28,24 +28,8 @@ suppressPackageStartupMessages({
 
 if (!exists("RUTA_ENCUESTA")) RUTA_ENCUESTA <- file.path("datos", "Encuesta (respuestas) (1).xlsx")
 if (!file.exists(RUTA_ENCUESTA)) {
-  stop("No se encuentra la encuesta en ", normalizePath(RUTA_ENCUESTA, mustWork = FALSE), call. = FALSE)
+  stop("No se encuentra la base en ", normalizePath(RUTA_ENCUESTA, mustWork = FALSE), call. = FALSE)
 }
-
-# Importación de la encuesta ----------------------------------------------
-tipos_originales <- c("date", rep("text", 62L), "numeric", "numeric")   # 65 columnas
-
-# Salto de línea estilo Windows ("\r\n") -> "\n", como lo interpreta el estándar XML del .xlsx
-normalizar_saltos <- function(tabla) {
-  tabla[] <- lapply(tabla, function(x) if (is.character(x)) str_replace_all(x, "\r\n", "\n") else x)
-  names(tabla) <- str_replace_all(names(tabla), "\r\n", "\n")
-  tabla
-}
-leer_encuesta <- function() {
-  normalizar_saltos(readxl::read_excel(RUTA_ENCUESTA, sheet = "Respuestas de formulario 1",
-                                       col_types = tipos_originales, trim_ws = FALSE, .name_repair = "minimal"))
-}
-orig <- leer_encuesta()
-COLS_ORIG <- names(orig)                         # encabezados originales completos
 
 # Nombres cortos de trabajo -------------------------------------------------
 CORTOS <- c(
@@ -70,12 +54,31 @@ CORTOS <- c(
   "puntuacion_forms", "columna_vacia"
 )
 
-N_ORIG <- nrow(orig)
-stopifnot(N_ORIG == 815L, ncol(orig) == 65L, length(CORTOS) == 65L,
-          anyDuplicated(CORTOS) == 0L, anyDuplicated(COLS_ORIG) == 0L)
+stopifnot(length(CORTOS) == 65L, anyDuplicated(CORTOS) == 0L)
+COLS_ORIG <- CORTOS                               # la base publicada usa los nombres cortos
+COLS_NUMERICAS <- c("puntuacion_forms", "columna_vacia")
 
-# ID: R + número de fila del Excel original (la fila 1 es el encabezado)
-id <- sprintf("R%04d", seq_len(N_ORIG) + 1L)
+# Importación de la base ------------------------------------------------------
+# La base publicada tiene una sola hoja con las 205 participantes de la muestra
+# analítica: el ID (R + fila de la planilla original de respuestas) y las 31
+# preguntas del formulario que usa el análisis, con los nombres cortos de CORTOS.
+# Las otras 34 preguntas del formulario no intervienen en ninguna cifra del informe
+# y no se publican: se agregan vacías para que el procesamiento conserve la
+# estructura de 65 columnas.
+leer_encuesta <- function() {
+  enc <- names(readxl::read_excel(RUTA_ENCUESTA, sheet = 1, n_max = 0))
+  tipos <- ifelse(enc == "marca_temporal", "date", "text")
+  x <- readxl::read_excel(RUTA_ENCUESTA, sheet = 1, col_types = tipos, trim_ws = FALSE, .name_repair = "minimal")
+  stopifnot("ID" %in% names(x), all(setdiff(names(x), "ID") %in% CORTOS), !anyDuplicated(x$ID))
+  for (cc in setdiff(CORTOS, names(x))) {
+    x[[cc]] <- if (cc %in% COLS_NUMERICAS) NA_real_ else NA_character_
+  }
+  as.data.frame(x[, c("ID", CORTOS)], stringsAsFactors = FALSE)
+}
+datos <- leer_encuesta()
+id   <- datos$ID
+orig <- datos[, CORTOS]
+N_ORIG <- nrow(orig)
 
 # Armar la base de trabajo con los nombres cortos ----------------------------
 
@@ -164,7 +167,7 @@ registrar(
 
 # Dimensiones, primeras observaciones y estructura -----------------------
 
-dim(d)  # 815 filas y 66 columnas al terminar la importación
+dim(d)  # 205 filas y 66 columnas al terminar la importación
 
 head(d[, c(
   "ID", "marca_temporal", "F_edad_v23", "F_fin_v23",
@@ -1536,17 +1539,15 @@ qc(
   N_ORIG, nrow(d), nrow(d) == N_ORIG
 )
 
-id_esperado <- sprintf("R%04d", seq_len(N_ORIG) + 1L)
-
 qc(
-  "Conservación", "ID único y correspondiente a la fila del Excel original",
+  "Conservación", "ID único, sin faltantes y con el formato R + fila de la planilla original",
   paste(N_ORIG, "distintos"),
   length(unique(d[["ID"]][!is.na(d[["ID"]])])),
-  identical(d[["ID"]], id_esperado)
+  !anyNA(d[["ID"]]) && !anyDuplicated(d[["ID"]]) && all(grepl("^R[0-9]{4}$", d[["ID"]]))
 )
 
 # Se vuelve a leer la encuesta (con la misma normalización de saltos de línea)
-relectura <- leer_encuesta()
+relectura <- leer_encuesta()[, CORTOS]
 
 iguales <- nrow(relectura) == nrow(d) &&
   ncol(relectura) == length(CORTOS) &&
@@ -1691,7 +1692,7 @@ qc_niveles(
   "Versión del formulario: V1 / V2 / V3",
   d[["version_form"]],
   c("V1 (27/05-09/06)", "V2 (11/06-18/06)", "V3 (19/06-01/10)"),
-  c(14L, 133L, 668L)
+  c(0L, 0L, 205L)   # la base publicada solo tiene las 205 participantes (todas respondieron la V3)
 )
 
 qc("Frecuencias", "U_tipo (base completa)", "-", frec(d[["U_tipo"]]))
@@ -1714,9 +1715,9 @@ qc_niveles(
   c(132L, 73L)
 )
 
-qc_num(
+qc(  # P04 no se publica (no interviene en el informe): queda como control informativo
   "Frecuencias", "Pertenecen a un running team (muestra)",
-  152L, sum(w[["RT_P04_pertenece"]] %in% 1L)
+  "-", sum(w[["RT_P04_pertenece"]] %in% 1L)
 )
 
 for (v in c("ACP_general_P11", "ACP_salud_P11", "ACP_general_P19", "ACP_salud_P19")) {
@@ -1799,7 +1800,7 @@ qc(
 
 qc_num(
   "Selección", "Piloto (V1 + V2, antes del 19/06)",
-  147L, sum(d[["SEL_piloto"]] %in% 1L)
+  0L, sum(d[["SEL_piloto"]] %in% 1L)   # la base publicada no incluye el piloto
 )
 
 qc(
@@ -1830,7 +1831,7 @@ qc(
 
 qc_num(
   "Selección", "Pilotos con los cinco filtros y la sección principal respondida",
-  15L, sum(d[["SEL_elegible_piloto"]] %in% 1L),
+  0L, sum(d[["SEL_elegible_piloto"]] %in% 1L),   # la base publicada no incluye el piloto
   "Este indicador de elegibilidad del piloto se calcula sin criterio de edad."
 )
 

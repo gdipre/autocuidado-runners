@@ -1,9 +1,6 @@
-# Datos con respuestas de la encuesta y resultados: no se suben
-datos/*
-!datos/LEEME.md
+# Resultados que genera el código (se regeneran al ejecutarlo)
 salidas/
-*.xlsx
-*.csv
 .Rhistory
 .RData
 .Rproj.user/
+~$*
