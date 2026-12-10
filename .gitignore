@@ -1,11 +1,9 @@
-# Datos con respuestas de la encuesta: no se suben
+# Datos con respuestas de la encuesta y resultados: no se suben
+datos/*
+!datos/LEEME.md
+salidas/
 *.xlsx
 *.csv
-*.json
-datos/
-tablas/
-v3/
-graficos/
 .Rhistory
 .RData
 .Rproj.user/

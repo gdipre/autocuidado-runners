@@ -1,113 +1,83 @@
 # =============================================================================
-# Limpieza_base_runners.R
-# Limpieza, transformación y visualización inicial de la base en R
-# Estudio "Conductas de autocuidado de salud de las mujeres runners asociadas a su
-# práctica deportiva desde un enfoque interdisciplinario".
+# 01_preparacion_base.R
+# Limpieza, transformación y construcción de las variables analíticas.
 #
-# Script reproducible con el procesamiento completo. Contiene exactamente el mismo
-# código que Limpieza_base_runners.Rmd; las explicaciones de cada bloque (qué, por
-# qué, funciones, resultado esperado, verificación y diferencias con Python) están
-# en el .Rmd y en su versión HTML.
+# Estudio «Conductas de autocuidado de salud de las mujeres runners asociadas a su
+# práctica deportiva desde un enfoque interdisciplinario».
 #
-# USO: abrir R o RStudio con la carpeta de trabajo en etapa_R/ y ejecutar
-#      source("Limpieza_base_runners.R", encoding = "UTF-8")
-#      o, desde una terminal ubicada en etapa_R/:  Rscript Limpieza_base_runners.R
-# La base original solo se lee; todos los archivos se escriben dentro de etapa_R/.
-# Criterios: no se elimina ninguna fila ni columna, no se imputa, no se corrigen
-# contradicciones y no se hacen pruebas de hipótesis.
+# Lee la encuesta original (solo lectura) y arma la base de trabajo `d`
+# (815 registros): nombres cortos, limpieza, variables de selección de la muestra
+# (SEL_*), variables analíticas (U_*, DIST_*, ACP_*, PYR_*, FUE_*, LES_*, INC_*...)
+# y controles de calidad (QCDF).
+#
+# Criterios: no se elimina ninguna fila ni columna, no se imputa y no se corrigen
+# contradicciones (quedan marcadas). No hace pruebas de hipótesis.
+#
+# Se ejecuta desde ejecutar_informe_final.R (ver README). Necesita la variable
+# RUTA_ENCUESTA con la ruta del archivo «Encuesta (respuestas) (1).xlsx».
 # =============================================================================
 
-if (!interactive()) pdf(NULL)   # al ejecutar con Rscript, los gráficos solo se guardan como PNG
+if (!interactive()) pdf(NULL)
 
 # =============================================================================
 # CONFIGURACIÓN DEL ENTORNO
 # =============================================================================
-# Paquetes --------------------------------------------------------------
-# ---- paquetes ----
-paquetes <- c("readxl", "dplyr", "tidyr", "stringr", "ggplot2", "writexl", "readr")
-faltan <- paquetes[!paquetes %in% rownames(installed.packages())]
-if (length(faltan) > 0) install.packages(faltan)
+suppressPackageStartupMessages({
+  library(readxl); library(dplyr); library(tidyr); library(stringr); library(ggplot2); library(readr)
+})
 
-library(readxl)   # leer el Excel original
-library(dplyr)    # manipular tablas (mutate, filter, count, case_when...)
-library(tidyr)    # reorganizar tablas (pivot_longer)
-library(stringr)  # trabajar con textos (str_trim, str_detect...)
-library(ggplot2)  # gráficos
-library(writexl)  # escribir el Excel de salida
-library(readr)    # leer/escribir CSV conservando el texto tal cual
-library(stringr)  # str_trim, str_detect, str_replace, str_replace_all, str_extract
-
-
-# Ruta del archivo y carpetas de salida ----------------------------------
-
-RUTA_PROYECTO <- path.expand("~/Documents/Proyectos/Nutricion/investigacion")
-RUTA_BASE <- file.path(RUTA_PROYECTO, "Base_trabajo_R.xlsx")
-SALIDA <- file.path(RUTA_PROYECTO, "etapa_R")
-
-if (!file.exists(RUTA_BASE)) {
-  stop("No se encuentra el archivo Excel en ", RUTA_BASE, call. = FALSE)
+if (!exists("RUTA_ENCUESTA")) RUTA_ENCUESTA <- file.path("datos", "Encuesta (respuestas) (1).xlsx")
+if (!file.exists(RUTA_ENCUESTA)) {
+  stop("No se encuentra la encuesta en ", normalizePath(RUTA_ENCUESTA, mustWork = FALSE), call. = FALSE)
 }
 
-# Cargar las hojas del Excel ---------------------------------------------
+# Importación de la encuesta ----------------------------------------------
+tipos_originales <- c("date", rep("text", 62L), "numeric", "numeric")   # 65 columnas
 
-leer_hoja <- function(hoja) {
-  readxl::read_excel(
-    RUTA_BASE,
-    sheet = hoja,
-    .name_repair = "minimal",
-    trim_ws = FALSE
-  )
+# Salto de línea estilo Windows ("\r\n") -> "\n", como lo interpreta el estándar XML del .xlsx
+normalizar_saltos <- function(tabla) {
+  tabla[] <- lapply(tabla, function(x) if (is.character(x)) str_replace_all(x, "\r\n", "\n") else x)
+  names(tabla) <- str_replace_all(names(tabla), "\r\n", "\n")
+  tabla
 }
-
-base              <- leer_hoja("Base_completa")
-muestra_analitica <- leer_hoja("Muestra_analitica")
-diccionario       <- leer_hoja("Diccionario")
-control_calidad   <- leer_hoja("Control_calidad")
-flujo_muestra     <- leer_hoja("Flujo_muestra")
-
-# Crear las carpetas de salida -------------------------------------------
-
-for (sub in c("datos", "tablas", "graficos")) {
-  carpeta <- file.path(SALIDA, sub)
-  if (!dir.exists(carpeta) &&
-      !dir.create(carpeta, recursive = TRUE, showWarnings = FALSE)) {
-    stop("No se pudo crear la carpeta ", carpeta, call. = FALSE)
-  }
+leer_encuesta <- function() {
+  normalizar_saltos(readxl::read_excel(RUTA_ENCUESTA, sheet = "Respuestas de formulario 1",
+                                       col_types = tipos_originales, trim_ws = FALSE, .name_repair = "minimal"))
 }
+orig <- leer_encuesta()
+COLS_ORIG <- names(orig)                         # encabezados originales completos
 
-# Seleccionar las 65 columnas de la encuesta ------------------------------
-
-nombres_dic <- diccionario[["Nombre"]]
-columnas_encuesta <- seq.int(
-  match("marca_temporal", nombres_dic),
-  match("columna_vacia", nombres_dic)
+# Nombres cortos de trabajo -------------------------------------------------
+CORTOS <- c(
+  "marca_temporal",
+  "F_edad_v1", "F_fin_v1", "F_tipo_v1", "F_dist_v1", "F_km_v1",
+  "F_antiguedad",
+  "estado_civil", "nivel_educativo", "ocupacion", "residencia", "ingresos",
+  "P01_tabaco", "P01_ex_tabaquista", "P01_alcohol_frecuente", "P01_alcohol_ocasional",
+  "P01_hta", "P01_diabetes_ir", "P01_coronaria", "P01_cerebrovascular", "P01_dislipemia",
+  "imc", "apto_fisico",
+  "P02_planifica", "P03_dist_habitual", "P04_modalidad", "P05_tecnologias",
+  "P06_entren_progresivo", "P07_entren_integral", "P08_otro_deporte", "P09_motivaciones",
+  "P10_acompanamiento", "P11_prof_acomp", "P12_seguridad",
+  "P13_kinesiologo", "P13_psicologo", "P13_nutricionista", "P13_psiquiatria",
+  "P13_medico", "P13_prof_ef", "P13_otro", "P13_ninguno",
+  "P14_lesion", "P15_modifico", "P16_medidas", "P17_medidas_cuales",
+  "P18_fuente_info", "P19_trabaja_con", "P20_salud_mental", "P21_con_quien",
+  "P22_motivo_psico", "P23_medicacion",
+  "P24_hidratacion", "P24_alimentacion", "P24_suplementos",
+  "P25_suplementos_cuales", "P26_indicado_por", "P27_estrategias_texto",
+  "F_edad_v23", "F_fin_v23", "F_tipo_v23", "F_dist_v23", "F_km_v23",
+  "puntuacion_forms", "columna_vacia"
 )
-
-CORTOS <- nombres_dic[columnas_encuesta]
-COLS_ORIG <- diccionario[["Encabezado_en_Base_completa"]][columnas_encuesta]
-
-stopifnot(
-  length(CORTOS) == 65L,
-  anyDuplicated(CORTOS) == 0L,
-  anyDuplicated(COLS_ORIG) == 0L,
-  all(c("ID", COLS_ORIG) %in% names(base))
-)
-
-orig <- base[, COLS_ORIG]
-
-# Mantener el tipo numérico del bloque original para la columna vacía
-orig[["Columna 63"]] <- as.numeric(orig[["Columna 63"]])
 
 N_ORIG <- nrow(orig)
-id <- base[["ID"]]
+stopifnot(N_ORIG == 815L, ncol(orig) == 65L, length(CORTOS) == 65L,
+          anyDuplicated(CORTOS) == 0L, anyDuplicated(COLS_ORIG) == 0L)
 
-stopifnot(
-  N_ORIG == 815L,
-  !anyNA(id),
-  anyDuplicated(id) == 0L
-)
+# ID: R + número de fila del Excel original (la fila 1 es el encabezado)
+id <- sprintf("R%04d", seq_len(N_ORIG) + 1L)
 
-# Armar la base de trabajo con los nombres cortos y el ID existente --------
+# Armar la base de trabajo con los nombres cortos ----------------------------
 
 d <- data.frame(ID = id, orig, check.names = FALSE, stringsAsFactors = FALSE)
 names(d) <- c("ID", CORTOS)
@@ -1575,18 +1545,8 @@ qc(
   identical(d[["ID"]], id_esperado)
 )
 
-RUTA_ENCUESTA_ORIGINAL <- file.path(
-  RUTA_PROYECTO, "Encuesta (respuestas) (1).xlsx"
-)
-tipos_originales <- c("date", rep("text", 62L), "numeric", "numeric")
-
-relectura <- readxl::read_excel(
-  RUTA_ENCUESTA_ORIGINAL,
-  sheet = "Respuestas de formulario 1",
-  col_types = tipos_originales,
-  trim_ws = FALSE,
-  .name_repair = "minimal"
-)
+# Se vuelve a leer la encuesta (con la misma normalización de saltos de línea)
+relectura <- leer_encuesta()
 
 iguales <- nrow(relectura) == nrow(d) &&
   ncol(relectura) == length(CORTOS) &&
@@ -1996,766 +1956,6 @@ qc_num(
 QCDF <- do.call(rbind, QC)
 table(QCDF$resultado)
 QCDF
-
-
-
-
-
-
-# =============================================================================
-# VISUALIZACIÓN INICIAL
-# =============================================================================
-# ---- graficos-config ----
-
-library(ggplot2)
-
-AZUL <- "#257de0"
-NARANJA <- "#f47230"
-GRIS <- "#b8b8b8"
-TEXTO2 <- "#666666"
-
-tema <- theme_minimal(base_size = 11) +
-  theme(
-    panel.grid.major.y = element_blank(),
-    panel.grid.minor = element_blank(),
-    plot.title = element_text(face = "bold", size = 12),
-    plot.subtitle = element_text(color = TEXTO2),
-    plot.caption = element_text(color = TEXTO2, hjust = 0),
-    plot.title.position = "plot",
-    plot.caption.position = "plot"
-  )
-
-guardar <- function(g, nombre, alto = 4.8) {
-  if (!is.null(g$labels$caption)) {
-    g$labels$caption <- stringr::str_wrap(g$labels$caption, width = 115)
-  }
-  
-  ggsave(
-    filename = file.path(SALIDA, "graficos", paste0(nombre, ".png")),
-    plot = g,
-    width = 8,
-    height = alto,
-    units = "in",
-    dpi = 150,
-    bg = "white"
-  )
-  
-  g
-}
-
-# Barras horizontales con etiquetas de frecuencia y porcentaje.
-barras <- function(df, x, n, titulo, subtitulo, denom, caption = NULL, color = AZUL) {
-  df$etq <- sprintf("%d (%.0f %%)", df[[n]], 100 * df[[n]] / denom)
-  
-  ggplot(df, aes(x = .data[[n]], y = .data[[x]])) +
-    geom_col(fill = color, width = 0.7) +
-    geom_text(aes(label = etq), hjust = -0.1, size = 3.3, color = "#191919") +
-    scale_x_continuous(expand = expansion(mult = c(0, 0.25))) +
-    labs(
-      title = titulo, subtitle = subtitulo,
-      x = "Participantes", y = NULL, caption = caption
-    ) +
-    tema
-}
-
-# Flujo de selección de participantes ------------------------------------
-# ---- g-flujo ----
-
-en_muestra_g <- d[["SEL_muestra_analitica"]] %in% 1L
-w <- d[en_muestra_g, , drop = FALSE]
-n_muestra_g <- nrow(w)
-
-v3 <- d[d[["SEL_version_cod"]] %in% 3L, , drop = FALSE]
-
-pasos <- c(
-  SEL_f_compite = "Entrenan para competir",
-  SEL_f_calle = "Carreras de calle",
-  SEL_f_distancia = "Distancias 5-21 km (filtro)",
-  SEL_f_km_semana = "12-40 km semanales",
-  SEL_f_antiguedad = "6 meses o más corriendo"
-)
-
-FLUJO <- data.frame(
-  Paso = c("1. Respuestas registradas", "2. Versión final (desde 19/06/2026)"),
-  Quedan = c(N_ORIG, nrow(v3)),
-  Salen = c(NA_integer_, sum(d[["SEL_piloto"]] %in% 1L)),
-  Motivo = c(
-    "-",
-    sprintf(
-      "Piloto: V1 (%d) y V2 (%d). Incluye %d que cumplían los filtros y respondieron la sección principal.",
-      sum(d[["SEL_version_cod"]] %in% 1L),
-      sum(d[["SEL_version_cod"]] %in% 2L),
-      sum(d[["SEL_elegible_piloto"]] %in% 1L)
-    )
-  )
-)
-
-x <- v3
-
-for (i in seq_along(pasos)) {
-  antes <- nrow(x)
-  x <- x[x[[names(pasos)[i]]] %in% 1L, , drop = FALSE]
-  
-  FLUJO <- rbind(FLUJO, data.frame(
-    Paso = paste0(i + 2L, ". ", pasos[[i]]),
-    Quedan = nrow(x),
-    Salen = antes - nrow(x),
-    Motivo = "Criterio no cumplido o indeterminado"
-  ))
-}
-
-antes <- nrow(x)
-x <- x[x[["SEL_completo"]] %in% 1L, , drop = FALSE]
-
-FLUJO <- rbind(FLUJO, data.frame(
-  Paso = "8. Completaron la sección principal",
-  Quedan = nrow(x),
-  Salen = antes - nrow(x),
-  Motivo = "Sección principal incompleta"
-))
-
-antes <- nrow(x)
-x <- x[x[["SEL_edad_25_60"]] %in% "Cumple", , drop = FALSE]
-
-FLUJO <- rbind(FLUJO, data.frame(
-  Paso = "9. Edad 25-60 = MUESTRA ANALÍTICA",
-  Quedan = nrow(x),
-  Salen = antes - nrow(x),
-  Motivo = "Se aplica el criterio de edad de 25 a 60 años"
-))
-
-stopifnot(identical(x[["ID"]], w[["ID"]]))
-
-n_estricta_g <- sum(d[["SEL_sens_25_50_estricta"]] %in% 1L)
-n_amplia_g <- sum(d[["SEL_sens_25_50_amplia"]] %in% 1L)
-
-FLUJO <- rbind(FLUJO, data.frame(
-  Paso = c("Sensibilidad: edad 25-50 estricta", "Sensibilidad: edad 25-50 amplia"),
-  Quedan = c(n_estricta_g, n_amplia_g),
-  Salen = n_muestra_g - c(n_estricta_g, n_amplia_g),
-  Motivo = c(
-    "Incluye rangos de edad enteramente comprendidos entre 25 y 50 años",
-    "Incluye también los rangos con límite de edad no verificable"
-  )
-))
-
-# Referencia de Python ya incluida en la hoja Flujo_muestra.
-orden_ref <- match(FLUJO$Paso, flujo_muestra[["Paso"]])
-FLUJO$Quedan_en_Python <- flujo_muestra[["Quedan_en_Python"]][orden_ref]
-
-FLUJO
-
-fl <- FLUJO[seq_len(9L), , drop = FALSE]
-fl$Paso <- factor(fl$Paso, levels = base::rev(fl$Paso))
-fl$etq <- ifelse(
-  is.na(fl$Salen),
-  as.character(fl$Quedan),
-  sprintf("%d (salen %d)", fl$Quedan, fl$Salen)
-)
-
-g <- ggplot(fl, aes(Quedan, Paso)) +
-  geom_col(fill = AZUL, width = 0.7) +
-  geom_text(aes(label = etq), hjust = -0.05, size = 3.3) +
-  scale_x_continuous(expand = expansion(mult = c(0, 0.3))) +
-  labs(
-    title = sprintf("Flujo de selección: de %d respuestas a %d participantes", N_ORIG, n_muestra_g),
-    subtitle = "Cada barra muestra cuántos registros quedan después del paso",
-    x = "Registros", y = NULL,
-    caption = "Los pasos 3 a 7 usan los filtros autodeclarados del formulario."
-  ) +
-  tema
-
-guardar(g, "01_flujo_seleccion", alto = 5)
-
-# Registros por versión del formulario ------------------------------------
-# ---- g-version ----
-
-ver <- dplyr::mutate(
-  d,
-  estado = ifelse(
-    completo_seccion_principal,
-    "Completó la sección principal",
-    "No completó"
-  )
-)
-ver <- dplyr::count(ver, version_form, estado)
-
-g <- ggplot(ver, aes(n, version_form, fill = estado)) +
-  geom_col(width = 0.7, color = "white", linewidth = 0.5) +
-  geom_text(aes(label = n), position = position_stack(vjust = 0.5), size = 3.2) +
-  scale_fill_manual(values = c(
-    "Completó la sección principal" = AZUL,
-    "No completó" = GRIS
-  )) +
-  labs(
-    title = "Registros por versión del formulario",
-    subtitle = sprintf("Base completa (%d registros)", N_ORIG),
-    x = "Registros", y = NULL, fill = NULL,
-    caption = "V1 y V2 corresponden al piloto, anterior al 19/06/2026."
-  ) +
-  tema +
-  theme(legend.position = "top")
-
-guardar(g, "02_registros_por_version")
-
-# Datos faltantes por variable -------------------------------------------
-# ---- g-faltantes ----
-
-preguntas_g <- setdiff(
-  grep("^P[0-9]{2}_", CORTOS, value = TRUE),
-  "P27_estrategias_texto"
-)
-
-condicionadas_g <- c(
-  "P06_entren_progresivo", "P07_entren_integral",
-  "P11_prof_acomp", "P12_seguridad", "P15_modifico",
-  "P17_medidas_cuales", "P21_con_quien", "P22_motivo_psico",
-  "P25_suplementos_cuales", "P26_indicado_por"
-)
-
-falt_m <- data.frame(
-  variable = preguntas_g,
-  vacias = vapply(preguntas_g, function(v) sum(is.na(w[[v]])), integer(1))
-)
-
-falt_m <- dplyr::filter(falt_m, vacias > 0)
-falt_m <- dplyr::arrange(falt_m, vacias)
-falt_m <- dplyr::mutate(
-  falt_m,
-  condicionada = variable %in% condicionadas_g | startsWith(variable, "P13_"),
-  variable = factor(variable, levels = variable),
-  tipo = ifelse(condicionada, "Pregunta condicionada o grilla", "Otras preguntas cerradas"),
-  etq = sprintf("%d (%.0f %%)", vacias, 100 * vacias / n_muestra_g)
-)
-
-g <- ggplot(falt_m, aes(vacias, variable, fill = tipo)) +
-  geom_col(width = 0.7) +
-  geom_text(aes(label = etq), hjust = -0.1, size = 3) +
-  scale_fill_manual(values = c(
-    "Pregunta condicionada o grilla" = GRIS,
-    "Otras preguntas cerradas" = NARANJA
-  )) +
-  scale_x_continuous(expand = expansion(mult = c(0, 0.25))) +
-  labs(
-    title = "Respuestas vacías por pregunta",
-    subtitle = sprintf("Muestra analítica (%d). Preguntas con al menos un vacío", n_muestra_g),
-    x = "Participantes sin respuesta", y = NULL, fill = NULL,
-    caption = paste(
-      "Los porcentajes usan toda la muestra como denominador.",
-      "En P13, una celda vacía puede corresponder a un profesional que no se marcó."
-    )
-  ) +
-  tema +
-  theme(legend.position = "top")
-
-guardar(g, "03_faltantes_muestra", alto = 6)
-
-
-
-
-
-
-
-
-
-
-
-
-# Inconsistencias según su tipo ------------------------------------------
-# ---- g-inconsistencias ----
-
-en_muestra_g <- d[["SEL_muestra_analitica"]] %in% 1L
-seccion_principal_g <- !is.na(d[["P03_dist_habitual"]])
-w <- d[en_muestra_g, , drop = FALSE]
-n_muestra_g <- nrow(w)
-n_base_g <- nrow(d)
-subtitulo_muestra <- sprintf("Muestra analítica (%d)", n_muestra_g)
-
-codigos_tipo <- names(TIPO_INC)
-inc <- data.frame(
-  tipo = unname(NOMBRE_TIPO[codigos_tipo]),
-  n = vapply(codigos_tipo, function(nm) sum(w[[nm]] > 0, na.rm = TRUE), integer(1))
-)
-inc <- inc[order(inc$n), , drop = FALSE]
-inc$tipo <- factor(inc$tipo, levels = inc$tipo)
-
-g <- barras(
-  inc, "tipo", "n", "Participantes con al menos una marca de inconsistencia",
-  subtitulo_muestra, n_muestra_g,
-  "Un mismo registro puede tener marcas de más de un tipo."
-)
-guardar(g, "04_inconsistencias_tipo")
-
-codigos_check <- names(CHECKS)
-INC_TABLA <- data.frame(
-  codigo = codigos_check,
-  descripcion = unname(DESC_CHECKS[codigos_check]),
-  casos_muestra = vapply(codigos_check, function(k) {
-    sum(w[[k]] %in% 1L)
-  }, integer(1)),
-  casos_completaron = vapply(codigos_check, function(k) {
-    sum(d[[k]][seccion_principal_g] %in% 1L)
-  }, integer(1)),
-  row.names = NULL
-)
-
-INC_TABLA$tipo <- vapply(codigos_check, function(k) {
-  tipos <- codigos_tipo[vapply(TIPO_INC, function(v) k %in% v, logical(1))]
-  if (length(tipos) > 0L) {
-    return(NOMBRE_TIPO[[tipos[1L]]])
-  }
-  if (k == "I01_P10no_con_P11") {
-    return("Reemplazada por INC_P10no_P11_* (I01)")
-  }
-  "Sin tipo asignado"
-}, character(1))
-
-INC_TABLA
-
-# Antes y después del procesamiento --------------------------------------
-# ---- g-antes-despues ----
-
-orden_estr <- c("Originales (+ ID)", "Etapa 1", "Etapa 3", "R")
-columnas_iniciales <- c("ID", CORTOS)
-cols_e3_g <- setdiff(COLS_E3, "R_AUT_indice_sin_C6")
-
-estr <- data.frame(
-  origen = factor(orden_estr, levels = base::rev(orden_estr)),
-  columnas = c(
-    length(columnas_iniciales),
-    length(setdiff(COLS_E1, columnas_iniciales)),
-    length(setdiff(cols_e3_g, COLS_E1)),
-    length(setdiff(names(d), cols_e3_g))
-  )
-)
-
-g <- ggplot(estr, aes(x = columnas, y = "Base procesada", fill = origen)) +
-  geom_col(width = 0.5, color = "white", linewidth = 0.8) +
-  geom_text(
-    aes(label = ifelse(columnas >= 10L, columnas, "")),
-    position = position_stack(vjust = 0.5), color = "white", size = 3.4
-  ) +
-  scale_fill_manual(
-    values = c("Originales (+ ID)" = GRIS, "Etapa 1" = "#00a581",
-               "Etapa 3" = AZUL, "R" = NARANJA),
-    breaks = orden_estr
-  ) +
-  labs(
-    title = sprintf("De %d columnas originales a %d columnas", length(CORTOS), ncol(d)),
-    subtitle = sprintf("Base completa: %d registros al inicio y %d al cierre", N_ORIG, n_base_g),
-    x = "Columnas", y = NULL, fill = NULL,
-    caption = sprintf("Columnas adicionales de R: %d.", estr$columnas[estr$origen == "R"])
-  ) +
-  tema +
-  theme(legend.position = "top")
-
-guardar(g, "05_antes_despues", alto = 3.2)
-
-# Incluidas y no incluidas en la muestra analítica ------------------------
-# ---- g-motivos ----
-
-motivo_g <- norm_txt(d[["SEL_motivo_principal"]])
-motivo_g[is.na(motivo_g)] <- "Motivo sin registrar"
-motivo_g[en_muestra_g] <- "Incluida en la muestra analítica"
-mot <- dplyr::count(data.frame(m = motivo_g), m)
-mot <- mot[order(mot$n), , drop = FALSE]
-mot$m <- factor(mot$m, levels = mot$m)
-
-g <- barras(
-  mot, "m", "n", "Registros incluidos y motivo principal de no inclusión",
-  sprintf("Base completa (%d)", n_base_g), n_base_g,
-  paste(
-    "El motivo principal es el primero en el orden del flujo.",
-    "Los demás motivos figuran en SEL_motivos_no_inclusion."
-  )
-)
-guardar(g, "06_inclusion_motivos")
-
-
-
-
-# Perfil de la muestra ---------------------------------------------------
-# ---- g-perfil ----
-
-variables_perfil <- c(
-  "Grupo de edad" = "U_edad",
-  "Distancia competitiva habitual (P03)" = "P03_dist_habitual",
-  "Volumen semanal de entrenamiento" = "U_km_semana",
-  "Antigüedad en la práctica" = "U_antiguedad",
-  "Modalidad de entrenamiento (P04)" = "P04_modalidad"
-)
-
-ord <- list(
-  "Grupo de edad" = c("25 a 34 años", "35 a 44 años", "45 a 54 años", "55 a 60 años"),
-  "Distancia competitiva habitual (P03)" = c("5km", "10km", "15km", "21km"),
-  "Volumen semanal de entrenamiento" = c("12km a 25km semanales", "25km a 40km semanales"),
-  "Antigüedad en la práctica" = c("Entre 6 meses a 1 año", "Entre 1 a 5 años", "Más de 5 años"),
-  "Modalidad de entrenamiento (P04)" = c(
-    "En un Running Team", "Solo con entrenador personal", "Solo, sin entrenador"
-  )
-)
-
-perfil <- dplyr::bind_rows(lapply(variables_perfil, function(v) {
-  data.frame(valor = dplyr::coalesce(w[[v]], "Sin respuesta"))
-}), .id = "variable")
-perfil <- dplyr::count(perfil, variable, valor)
-
-niveles_perfil <- unique(c(unlist(ord, use.names = FALSE), perfil$valor))
-perfil$valor <- factor(perfil$valor, levels = base::rev(niveles_perfil))
-perfil$variable <- factor(perfil$variable, levels = names(variables_perfil))
-perfil$etq <- sprintf("%d (%.0f %%)", perfil$n, 100 * perfil$n / n_muestra_g)
-
-g <- ggplot(perfil, aes(n, valor)) +
-  geom_col(fill = AZUL, width = 0.7) +
-  geom_text(aes(label = etq), hjust = -0.1, size = 3.1) +
-  facet_wrap(~variable, ncol = 1, scales = "free_y") +
-  scale_x_continuous(expand = expansion(mult = c(0, 0.25))) +
-  labs(
-    title = "Perfil de la muestra analítica", subtitle = subtitulo_muestra,
-    x = "Participantes", y = NULL,
-    caption = paste(
-      "La edad se registró en rangos.",
-      "El volumen semanal y la antigüedad se usaron como filtros de inclusión."
-    )
-  ) +
-  tema +
-  theme(strip.text = element_text(face = "bold", hjust = 0))
-
-guardar(g, "07_perfil_muestra", alto = 8)
-
-# Frecuencia de cada conducta de autocuidado ------------------------------
-# ---- g-conductas ----
-
-etiquetas_aut <- c(
-  AUT_C1_apto_fisico = "C1 Apto físico al día",
-  AUT_C2_P02_planifica_entren = "C2 Planifica el entrenamiento regularmente (P02)",
-  AUT_C3_P16_prevencion_lesiones = "C3 Toma medidas para prevenir lesiones (P16)",
-  AUT_C4_P24_hidratacion = "C4 Planifica la hidratación (P24)",
-  AUT_C5_P24_alimentacion = "C5 Planifica la alimentación (P24)",
-  AUT_C6_P20_salud_mental = "C6 Trabaja en su salud mental (P20)"
-)
-
-cond <- data.frame(
-  conducta = unname(etiquetas_aut[AUTC]),
-  n = vapply(AUTC, function(cc) sum(w[[cc]] %in% 1L), integer(1))
-)
-cond <- cond[order(cond$n), , drop = FALSE]
-cond$conducta <- factor(cond$conducta, levels = cond$conducta)
-
-g <- barras(
-  cond, "conducta", "n", "Conductas de autocuidado declaradas",
-  subtitulo_muestra, n_muestra_g,
-  "Los porcentajes usan la muestra completa. En C2, el 0 corresponde a «Ocasionalmente»."
-)
-guardar(g, "08_conductas_autocuidado")
-
-# Distribución del indicador exploratorio de autocuidado ------------------
-# ---- g-indice ----
-
-puntajes_g <- w[["AUT_indice_exploratorio"]]
-puntajes_validos_g <- puntajes_g[!is.na(puntajes_g)]
-n_puntajes_g <- length(puntajes_validos_g)
-di <- data.frame(valor = 0:6)
-di$n <- vapply(di$valor, function(v) sum(puntajes_validos_g %in% v), integer(1))
-di$etq <- if (n_puntajes_g > 0L) {
-  sprintf("%d\n(%.0f %%)", di$n, 100 * di$n / n_puntajes_g)
-} else {
-  as.character(di$n)
-}
-rango_g <- if (n_puntajes_g > 0L) {
-  paste(range(puntajes_validos_g), collapse = " a ")
-} else {
-  "sin puntajes"
-}
-
-g <- ggplot(di, aes(factor(valor), n)) +
-  geom_col(fill = AZUL, width = 0.7) +
-  geom_text(aes(label = etq), vjust = -0.3, size = 3.2, lineheight = 0.9) +
-  scale_y_continuous(expand = expansion(mult = c(0, 0.2))) +
-  labs(
-    title = "Indicador exploratorio de autocuidado (0 a 6)",
-    subtitle = sprintf("%d puntajes válidos de %d. Rango observado: %s",
-                       n_puntajes_g, n_muestra_g, rango_g),
-    x = "Cantidad de conductas declaradas", y = "Participantes",
-    caption = "Indicador provisional. Componentes pendientes de aprobación por el equipo."
-  ) +
-  tema +
-  theme(
-    panel.grid.major.y = element_line(color = "#ececec"),
-    panel.grid.major.x = element_blank()
-  )
-
-guardar(g, "09_indice_autocuidado")
-
-
-
-
-
-
-
-# Acompañamiento profesional general y sanitario -------------------------
-# ---- g-acompanamiento ----
-
-medidas_acp <- c(
-  "P10 autorreportado" = "ACP_P10_autorreporte",
-  "General identificado (P11)" = "ACP_general_P11",
-  "Sanitario identificado (P11)" = "ACP_salud_P11"
-)
-niveles_acp <- c("Sí", "No", "Indeterminado o sin dato")
-
-acp <- dplyr::bind_rows(lapply(medidas_acp, function(v) {
-  valor <- dplyr::case_when(
-    w[[v]] %in% 1L ~ "Sí",
-    w[[v]] %in% 0L ~ "No",
-    TRUE ~ "Indeterminado o sin dato"
-  )
-  data.frame(valor = factor(valor, levels = niveles_acp))
-}), .id = "medida")
-acp <- dplyr::count(acp, medida, valor)
-acp$medida <- factor(acp$medida, levels = base::rev(names(medidas_acp)))
-
-g <- ggplot(acp, aes(n, medida, fill = valor)) +
-  geom_col(
-    width = 0.6, color = "white", linewidth = 0.6,
-    position = position_stack(reverse = TRUE)
-  ) +
-  geom_text(
-    aes(label = ifelse(n >= 8L, n, "")),
-    position = position_stack(vjust = 0.5, reverse = TRUE), size = 3.3
-  ) +
-  scale_fill_manual(values = c(
-    "Sí" = AZUL, "No" = NARANJA, "Indeterminado o sin dato" = GRIS
-  )) +
-  labs(
-    title = "Acompañamiento profesional según tres definiciones",
-    subtitle = sprintf("Cada barra representa los %d registros de la muestra", n_muestra_g),
-    x = "Participantes", y = NULL, fill = NULL,
-    caption = paste(
-      "El acompañamiento general incluye profesiones de la salud y educación física.",
-      "El sanitario incluye kinesiología, psicología, nutrición, psiquiatría y medicina."
-    )
-  ) +
-  tema +
-  theme(legend.position = "top")
-
-guardar(g, "10_acompanamiento", alto = 3.8)
-
-
-
-
-
-
-
-
-# Antecedentes de lesiones -----------------------------------------------
-# ---- g-lesiones ----
-
-w <- d[d[["SEL_muestra_analitica"]] %in% 1L, , drop = FALSE]
-n_muestra_g <- nrow(w)
-
-columnas_lesion <- c("U_P14_lesion", "P15_modifico")
-faltan_lesion <- setdiff(columnas_lesion, names(w))
-
-if (length(faltan_lesion) > 0L) {
-  stop(
-    "Faltan columnas para el gráfico de lesiones: ",
-    paste(faltan_lesion, collapse = ", "),
-    call. = FALSE
-  )
-}
-
-p14_g <- w[["U_P14_lesion"]]
-con_lesion_g <- p14_g %in% "Sí"
-n_les <- sum(con_lesion_g)
-
-panel_p14 <- sprintf("P14 ¿Tuvo alguna lesión? (n = %d)", n_muestra_g)
-panel_p15 <- sprintf("P15 ¿Modificó la actividad? (n = %d con lesión)", n_les)
-
-respuesta_p14 <- dplyr::case_when(
-  con_lesion_g ~ "Sí",
-  p14_g %in% "No" ~ "No",
-  p14_g %in% "Sí, No" ~ "Marcó Sí y No (ambigua)",
-  TRUE ~ "Sin respuesta válida"
-)
-
-respuesta_p15 <- norm_txt(w[["P15_modifico"]][con_lesion_g])
-
-les_df <- dplyr::bind_rows(
-  data.frame(
-    panel = rep(panel_p14, n_muestra_g),
-    valor = respuesta_p14,
-    den = rep(n_muestra_g, n_muestra_g)
-  ),
-  data.frame(
-    panel = rep(panel_p15, n_les),
-    valor = dplyr::coalesce(respuesta_p15, "Sin respuesta"),
-    den = rep(n_les, n_les)
-  )
-)
-
-les_df <- dplyr::count(les_df, panel, valor, den)
-les_df$panel <- factor(les_df$panel, levels = c(panel_p14, panel_p15))
-les_df$etq <- sprintf("%d (%.0f %%)", les_df$n, 100 * les_df$n / les_df$den)
-les_df$valor <- stats::reorder(les_df$valor, les_df$n)
-
-g <- ggplot(les_df, aes(n, valor)) +
-  geom_col(fill = AZUL, width = 0.7) +
-  geom_text(aes(label = etq), hjust = -0.1, size = 3.2) +
-  facet_wrap(~panel, ncol = 1, scales = "free_y") +
-  scale_x_continuous(expand = expansion(mult = c(0, 0.25))) +
-  labs(
-    title = "Antecedentes de lesión por entrenamiento o competencia",
-    subtitle = sprintf("Muestra analítica (%d)", n_muestra_g),
-    x = "Participantes",
-    y = NULL,
-    caption = "El segundo panel usa como denominador a quienes respondieron Sí en P14."
-  ) +
-  tema +
-  theme(strip.text = element_text(face = "bold", hjust = 0))
-
-guardar(g, "11_lesiones", alto = 4.2)
-
-
-
-# =============================================================================
-# LIMITACIONES Y CUESTIONES METODOLÓGICAS PENDIENTES
-# =============================================================================
-# ---- limitaciones ----
-
-w <- d[d[["SEL_muestra_analitica"]] %in% 1L, , drop = FALSE]
-n_muestra_lim <- nrow(w)
-edad_no_verificable_lim <- sum(w[["SEL_edad_25_50"]] %in% "No verificable")
-n_estricta_lim <- sum(w[["SEL_sens_25_50_estricta"]] %in% 1L)
-n_amplia_lim <- sum(w[["SEL_sens_25_50_amplia"]] %in% 1L)
-n_piloto_elegible_lim <- sum(d[["SEL_elegible_piloto"]] %in% 1L)
-
-indice_lim <- w[["AUT_indice_exploratorio"]]
-n_indice_lim <- sum(!is.na(indice_lim))
-n_tope_lim <- sum(indice_lim %in% 6L)
-tope_lim <- if (n_indice_lim > 0L) {
-  sprintf("%d de %d puntajes válidos (%.1f %%) alcanzan el máximo.",
-          n_tope_lim, n_indice_lim, 100 * n_tope_lim / n_indice_lim)
-} else {
-  "La muestra carece de puntajes válidos."
-}
-
-salud_p11_lim <- w[["ACP_salud_P11"]]
-salud_p19_lim <- w[["ACP_salud_P19"]]
-comparable_lim <- !is.na(salud_p11_lim) & !is.na(salud_p19_lim)
-n_comparables_lim <- sum(comparable_lim)
-n_discrepan_lim <- sum(salud_p11_lim[comparable_lim] != salud_p19_lim[comparable_lim])
-n_discrepancia_principal_lim <- sum(
-  w[["INC_ACP_P10_P11_P19"]] %in% "P11 y P19 difieren en salud"
-)
-
-LIM <- as.data.frame(tibble::tribble(
-  ~N, ~Tipo, ~Tema, ~Situacion, ~Recomendacion, ~Decide,
-  
-  1L, "Decisión aprobada con limitación", "Edad 25-60",
-  sprintf(
-    "El análisis usa el criterio aprobado de 25 a 60 años. El protocolo indica 25 a 50 y queda pendiente documentar la fecha y el motivo del cambio. Con el criterio de 25 a 50, la edad de %d participantes de la muestra queda como no verificable.",
-    edad_no_verificable_lim
-  ),
-  sprintf(
-    "Registrar la fecha y el motivo, actualizar el protocolo e informar las sensibilidades de 25 a 50 años: estricta (%d) y amplia (%d).",
-    n_estricta_lim, n_amplia_lim
-  ),
-  "Equipo",
-  
-  2L, "Decisión aprobada con limitación", "Exclusión del piloto",
-  sprintf(
-    "El corte coincide con el cambio de versión del 19/06/2026. Entre los registros piloto excluidos, %d cumplían los cinco filtros y habían respondido la sección principal. Ese recuento de elegibilidad del piloto se calcula sin el criterio de edad.",
-    n_piloto_elegible_lim
-  ),
-  "Documentar la fecha de corte y el criterio de exclusión en Métodos.",
-  "Equipo",
-  
-  3L, "Decisión aprobada con limitación", "Profesor de EF en la categoría general",
-  sprintf(
-    "P10 pregunta por profesionales de la salud. Entre quienes respondieron Sí en P10, %d nombraron solo a un profesor de educación física en P11.",
-    rev$P10si_solo_EF
-  ),
-  "Considerar ACP_salud_P11 para la hipótesis sobre profesionales de la salud y documentar el uso complementario de P10 y ACP_general_P11.",
-  "Equipo",
-  
-  4L, "Decisión pendiente", "Componentes del indicador de autocuidado",
-  paste(
-    "El indicador suma seis conductas. C6 (salud mental) presenta la mayor variabilidad en la muestra. C1 y C3 tienen alta frecuencia y dos componentes corresponden a hidratación y alimentación.",
-    tope_lim
-  ),
-  "Definir si se usará el indicador de seis conductas, R_AUT_indice_sin_C6 (0 a 5) o las conductas individuales. Registrar la decisión antes de contrastar las hipótesis.",
-  "Equipo (nutrición y salud mental) + estadística",
-  
-  5L, "Limitación de los datos", "Efecto techo y autodeclaración",
-  "Se observan valores altos en el indicador. Las conductas son autodeclaradas y pueden estar influidas por deseabilidad social. Cada dimensión se mide con un ítem. En P02, el 0 corresponde a «Ocasionalmente».",
-  "Describir el efecto techo y presentar la frecuencia de cada conducta.",
-  "-",
-  
-  6L, "Decisión pendiente", "Tipología de inconsistencias",
-  sprintf(
-    "I09 se clasifica como contradicción e I10 como respuesta a una pregunta que no correspondía. I19 e I20 comparan preguntas con alcances distintos. En la muestra, %d participantes tienen alguna contradicción según la tipología vigente y %d con la alternativa que excluye I09, I19 e I20 de ese grupo.",
-    rev$contra_actual, rev$contra_alternativa
-  ),
-  "Validar la tipología y documentar el criterio usado en el recuento de revisión.",
-  "Equipo + estadística",
-  
-  7L, "Decisión pendiente", "P11 o P19 para identificar profesionales",
-  sprintf(
-    "P11 y P19 difieren en la clasificación sanitaria de %d de %d casos comparables. En %d casos la variable INC_ACP_P10_P11_P19 asigna ese desacuerdo como etiqueta principal.",
-    n_discrepan_lim, n_comparables_lim, n_discrepancia_principal_lim
-  ),
-  "Definir una variable principal y otra de sensibilidad antes de contrastar las hipótesis.",
-  "Equipo + estadística",
-  
-  8L, "Decisión pendiente", "Variable principal de cada hipótesis y reformulaciones de H2-H4",
-  "La base incluye alternativas en DIST_*, ACP_*, PYR_* y FUE_*. Las reformulaciones de H2 a H4 están pendientes de aprobación.",
-  "Registrar por escrito la variable principal y las sensibilidades de cada hipótesis, con fecha.",
-  "Equipo + estadística",
-  
-  9L, "Limitación de los datos", "H3: momento de la consulta",
-  "P13 permite distinguir prevención y rehabilitación. La pregunta deja indeterminados el momento y el número de consultas. La fila «Ninguno» admite interpretaciones ambiguas.",
-  "Confirmar la interpretación de «Ninguno» y decidir si se aprueba la reformulación sobre prevención y rehabilitación.",
-  "Equipo",
-  10L, "Limitación de los datos", "Criterios no verificables",
-  "El formulario carece de datos de sexo y nacionalidad. El anonimato limita la identificación de respuestas repetidas con contenido distinto. La presencia de una respuesta en P03 se usa como indicador de la sección principal.",
-  sprintf(
-    "Describir estas limitaciones en Métodos y presentar los %d registros como elegibles según los filtros aplicados.",
-    n_muestra_lim
-  ),
-  "-",
-  
-  11L, "Decisión pendiente", "Textos libres",
-  "Se conserva el texto libre de P27 y de las opciones «Otros» en P17, P18 y P21. P26 se clasificó mediante una lista cerrada de respuestas reconocidas.",
-  "Acordar un criterio de codificación cualitativa si estos textos se incorporan al análisis.",
-  "Equipo",
-  
-  12L, "Observación sobre el código", "Reglas de Python con casos límite",
-  sprintf(
-    "(a) P10 No y P11 sin opciones reconocidas: %d casos. (b) «Ninguno» con profesor de EF como único profesional en P13: %d casos. (c) P21 con «Psiquiatra» y texto adicional: %d casos.",
-    rev$p11_sin_opciones_p10no, rev$pyr_ninguno_ef, rev$p21_psiq_y_otro
-  ),
-  "Volver a revisar estos controles si se incorporan registros o se reutiliza el código con otra base.",
-  "Estadística",
-  
-  13L, "Observación sobre el código", "Estados de control de calidad de Python",
-  "Queda pendiente comprobar en la salida original de Python cuáles estados «OK» corresponden a controles con un valor esperado.",
-  "Usar QCDF como registro de los controles en R y documentar la comparación con Python cuando esté disponible.",
-  "Estadística",
-  
-  14L, "Alcance", "Análisis previos ya examinados",
-  "En etapas previas se examinaron cuatro versiones del puntaje y dos medidas de distancia. Este bloque documenta las limitaciones del procesamiento.",
-  "Presentar los análisis posteriores como exploratorios y documentar las sensibilidades antes de los próximos contrastes.",
-  "-"
-))
-
-LIM
-
-
-
-
-
-
-
 
 
 

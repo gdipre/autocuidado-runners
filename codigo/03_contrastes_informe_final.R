@@ -1,152 +1,37 @@
 # =============================================================================
-# Informe_v3_H1_H4.R
-# Etapa 5: código reproducible de la versión 3 del informe (revisión de consolidación
-# del 09/12/2026 sobre Informe_v2_H1_H4.R, que se conserva sin cambios)
-# «EDA y contrastes por hipótesis – Runners».
+# 03_contrastes_informe_final.R
+# EDA y contrastes de hipótesis H1 a H4 del informe final.
 #
-# Estudio «Conductas de autocuidado de salud de las mujeres runners asociadas a su
-# práctica deportiva desde un enfoque interdisciplinario». Análisis exploratorio y
-# provisional.
+# Parte de `w` (205 participantes) que dejan 01_preparacion_base.R y
+# 02_puntaje_autocuidado.R. Produce las tablas, los gráficos y el archivo de
+# valores (valores_informe.csv) con las cifras que se citan en el informe.
 #
-# QUÉ HACE
-#   1. Reconstruye la base desde cero ejecutando, sin modificarlo, el script de la
-#      Etapa 4 (../etapa4_contrastes/Contrastes_H1_H4.R), que a su vez ejecuta
-#      codigo.R sobre la encuesta original. Las salidas de la Etapa 4 se escriben en
-#      una carpeta temporal: los archivos de la Etapa 4 no se tocan.
-#   2. Verifica que la reconstrucción coincide con la base analítica guardada
-#      (base_analitica_jamovi.csv) y con la tabla de resultados de la Etapa 4.
-#   3. Agrega columnas nuevas (prefijo V2_) para H3. No elimina registros ni
-#      variables, no imputa y no modifica respuestas.
-#   4. Produce las tablas y gráficos del EDA de cada hipótesis.
-#   5. Ejecuta los contrastes principales de la v2 (todos unilaterales, alfa = 0,05):
-#        H1  correlación de Spearman (4 distancias, puntaje 0-9)
-#        H2  prueba Z de dos proporciones independientes (5-10 km vs 15-21 km)
-#        H3  prueba exacta de McNemar (binomial sobre los pares discordantes)
-#        H4  tres binomiales exactas contra 0,50 (P18, P21, P26) + regla conjunta
-#      y los análisis complementarios de H1 que se conservan.
-#   6. Escribe las comprobaciones de supuestos, la verificación de las cifras de la
-#      v1, la tabla de síntesis y un archivo de valores que usa el informe.
-#
-# USO
-#   Desde una terminal ubicada en la carpeta etapa5_informe_v2:
-#     Rscript codigo/Informe_v2_H1_H4.R
-#   En RStudio: setwd("<ruta>/etapa5_informe_v2"); source("codigo/Informe_v2_H1_H4.R", encoding = "UTF-8")
-#   Requiere la estructura de carpetas del proyecto (encuesta original, etapa_R,
-#   etapa1_auditoria y etapa4_contrastes al lado de esta carpeta).
-#
-# CAMBIOS RESPECTO DE LA v2 (solo presentación, validación y documentación; los
-# cálculos de las pruebas no se modificaron)
-#   - fmtp(): «> 0,999» para p-valores redondeados a 1 que no son exactamente 1.
-#   - Controles numéricos con tolerancia (all.equal) y detención ante discrepancias
-#     críticas: recálculo independiente desde la base analítica guardada y conteos
-#     enteros frente a los de la v2. El control textual de la v1 se conserva como
-#     control de presentación.
-#   - Etiquetas de gráficos con cifras calculadas (no escritas a mano).
-#   - Columnas numéricas adicionales en las tablas principales del Excel.
-#   - No instala paquetes automáticamente: se detiene e indica cuáles faltan.
-#   - Los gráficos se escriben en una carpeta temporal (no se regeneran los de la v2)
-#     y se comparan con ellos; ver GRAFICOS_V3 abajo.
-#
-# ARCHIVOS REQUERIDOS Y ESTRUCTURA DE CARPETAS (todas dentro de la carpeta del proyecto)
-#   Encuesta (respuestas) (1).xlsx                  encuesta original (solo lectura)
-#   etapa_R/Base_trabajo_R.xlsx                     base de la etapa R (solo lectura)
-#   etapa1_auditoria/Base_trabajo_Etapa1.xlsx       auditoría de la etapa 1 (solo lectura)
-#   etapa4_contrastes/Contrastes_H1_H4.R            script de la etapa 4 (se ejecuta sin cambios)
-#   etapa4_contrastes/codigo/codigo.R               lo ejecuta el script de la etapa 4
-#   etapa4_contrastes/datos/base_analitica_jamovi.csv y tablas/R0_resultados_H1_H4.csv (controles)
-#   etapa5_informe_v2/datos/base_analitica_v2.csv   base de la v2 (control de recálculo)
-#   etapa5_informe_v2/tablas/valores_informe.csv    cifras de la v2 (control de conteos)
-#   etapa5_informe_v2/tablas/A_registro_modificaciones.csv (se copia al Excel)
-# ORDEN DE EJECUCIÓN: las etapas anteriores ya están ejecutadas y sus archivos guardados;
-#   este script reconstruye lo necesario por sí mismo. Ejecutar desde etapa5_informe_v2:
-#     Rscript codigo/Informe_v3_H1_H4.R
-# RUTAS: se configuran con variables de entorno (RUTA_ETAPA4, SALIDA_V3, GRAFICOS_V3) o
-#   editando el bloque RUTAS. Por defecto, las salidas van a etapa5_informe_v2/v3/.
-# PAQUETES (instalar antes, una sola vez): install.packages(c("readxl", "dplyr", "tidyr",
-#   "stringr", "ggplot2", "writexl", "readr")). Probado con R 4.3.3 (Linux, locale UTF-8).
-# SALIDAS: v3/Resultados_v3_H1_H4.xlsx; v3/tablas/*.csv (incluye valores_informe_v3.csv y
-#   el log con sessionInfo()); gráficos en GRAFICOS_V3 (temporal por defecto).
-#
-# DECISIONES QUE SE RESPETAN (no se cambian en este script)
-#   9 conductas; profesor de EF como profesional; omisiones en P18/P21/P26 = 0;
-#   cortes 0-5 / 6-7 / 8-9 (solo descriptivos); edad 25-60; fila «Ninguno» de P13
-#   fuera del denominador de H3; H4 apoyada solo si lo está en los tres temas; sin
-#   ajuste por comparaciones múltiples (decisión del 09/12/2026).
+# Contrastes (todos unilaterales, alfa = 0,05, sin ajuste por comparaciones múltiples):
+#   H1  correlación de Spearman (4 distancias, puntaje 0-9)
+#   H2  prueba Z de dos proporciones independientes (15-21 km vs 5-10 km)
+#   H3  prueba exacta de McNemar (binomial sobre los pares discordantes)
+#   H4  tres binomiales exactas contra 0,50 (P18, P21, P26) + regla de los tres temas
 # =============================================================================
 
-if (!interactive()) pdf(NULL)
 options(warn = 1, width = 200, scipen = 6)
-
-if (!isTRUE(l10n_info()[["UTF-8"]])) {
-  ok_loc <- suppressWarnings(Sys.setlocale("LC_ALL", "C.UTF-8")) != "" ||
-    suppressWarnings(Sys.setlocale("LC_ALL", "en_US.UTF-8")) != "" ||
-    suppressWarnings(Sys.setlocale("LC_ALL", "Spanish_Argentina.utf8")) != ""
-  if (!ok_loc || !isTRUE(l10n_info()[["UTF-8"]])) stop("La sesión de R no usa UTF-8.")
-}
-
-paquetes <- c("readxl", "dplyr", "tidyr", "stringr", "ggplot2", "writexl", "readr")
-faltan <- paquetes[!paquetes %in% rownames(installed.packages())]
-if (length(faltan) > 0) stop("Faltan paquetes: ", paste(faltan, collapse = ", "),
-                             ". Instalarlos antes con install.packages() (ver encabezado).")
 suppressPackageStartupMessages({
   library(dplyr); library(tidyr); library(stringr); library(ggplot2); library(writexl); library(readr)
 })
 
-# ---- RUTAS ------------------------------------------------------------------
-RUTA_ETAPA4 <- Sys.getenv("RUTA_ETAPA4", file.path("..", "etapa4_contrastes"))
-SALIDA      <- Sys.getenv("SALIDA_V3", "v3")
-DIR_V2      <- Sys.getenv("DIR_V2", ".")                     # salidas de la v2 (para controles)
-GRAFICOS    <- Sys.getenv("GRAFICOS_V3", file.path(tempdir(), "graficos_v3"))
-if (!file.exists(file.path(RUTA_ETAPA4, "Contrastes_H1_H4.R")))
-  stop("No se encuentra ", file.path(RUTA_ETAPA4, "Contrastes_H1_H4.R"),
-       ". Ejecutar desde la carpeta etapa5_informe_v2 del proyecto.")
-for (sub in c("tablas")) dir.create(file.path(SALIDA, sub), showWarnings = FALSE, recursive = TRUE)
-dir.create(GRAFICOS, showWarnings = FALSE, recursive = TRUE)
-SALIDA <- normalizePath(SALIDA)
+# ---- RUTAS DE SALIDA ---------------------------------------------------------
+if (!exists("SALIDA")) SALIDA <- "salidas"
+GRAFICOS <- file.path(SALIDA, "graficos")
+for (sub in c("tablas", "graficos")) dir.create(file.path(SALIDA, sub), showWarnings = FALSE, recursive = TRUE)
+SALIDA <- normalizePath(SALIDA); GRAFICOS <- normalizePath(GRAFICOS)
 ALFA <- 0.05
-set.seed(20261209)
+# Semilla de la prueba de permutación de H1 (único paso aleatorio del análisis).
+# Reproduce el estado del generador con el que se calculó la cifra del informe final
+# (p por permutación = 0,0010): set.seed(2026) seguido de dos extracciones, que en el
+# código anterior consumía un gráfico con dispersión aleatoria antes de este análisis.
+# Con otra semilla el p por permutación varía levemente (por ejemplo 0,0012), lo que es
+# esperable en una simulación de 20.000 permutaciones; no cambia ninguna otra cifra.
+set.seed(2026); invisible(runif(2))
 
-# =============================================================================
-# 1. RECONSTRUIR LA BASE CON EL SCRIPT DE LA ETAPA 4 (sin modificarlo)
-# =============================================================================
-tmp4 <- file.path(tempdir(), "reproduccion_etapa4")
-dir.create(tmp4, showWarnings = FALSE)
-dir_actual <- getwd()
-setwd(RUTA_ETAPA4)
-Sys.setenv(SALIDA4 = tmp4)
-E4 <- new.env(parent = globalenv())
-log_e4 <- capture.output(sys.source("Contrastes_H1_H4.R", envir = E4))
-setwd(dir_actual)
-w <- E4$w                                    # 205 participantes, todas las variables
-stopifnot(nrow(w) == 205, !anyDuplicated(w$ID))
-cat("Etapa 4 reconstruida: ", nrow(w), " participantes x ", ncol(w), " columnas\n", sep = "")
-
-# =============================================================================
-# 2. VERIFICAR LA RECONSTRUCCIÓN CONTRA LOS ARCHIVOS GUARDADOS
-# =============================================================================
-VER <- list()
-ver <- function(control, esperado, observado, ok, tipo = "Reproducción de la Etapa 4 (crítico)", critico = TRUE,
-                txt_ok = "OK", txt_no = "NO COINCIDE") {
-  VER[[length(VER) + 1L]] <<- data.frame(tipo = tipo, control = control, esperado = as.character(esperado),
-                                         observado = as.character(observado), resultado = ifelse(ok, txt_ok, txt_no),
-                                         critico = ifelse(critico, "Sí", "No"))
-}
-jam_guardada <- read_csv(file.path(RUTA_ETAPA4, "datos", "base_analitica_jamovi.csv"), show_col_types = FALSE,
-                         col_types = cols(.default = col_character()))
-jam_nueva <- read_csv(file.path(tmp4, "datos", "base_analitica_jamovi.csv"), show_col_types = FALSE,
-                      col_types = cols(.default = col_character()))
-ver("Base analítica: mismas filas y columnas", paste(dim(jam_guardada), collapse = " x "),
-    paste(dim(jam_nueva), collapse = " x "), identical(dim(jam_guardada), dim(jam_nueva)))
-ver("Base analítica: celdas idénticas (todas las columnas)", "0 diferencias",
-    paste(sum(!(is.na(jam_guardada) & is.na(jam_nueva)) & (coalesce(as.matrix(jam_guardada), "") != coalesce(as.matrix(jam_nueva), ""))), "diferencias"),
-    isTRUE(all.equal(as.data.frame(jam_guardada), as.data.frame(jam_nueva), check.attributes = FALSE)))
-r0_guardada <- read_csv(file.path(RUTA_ETAPA4, "tablas", "R0_resultados_H1_H4.csv"), show_col_types = FALSE, col_types = cols(.default = col_character()))
-r0_nueva <- read_csv(file.path(tmp4, "tablas", "R0_resultados_H1_H4.csv"), show_col_types = FALSE, col_types = cols(.default = col_character()))
-ver("Resultados de la Etapa 4 (R0) idénticos", "idénticos", ifelse(isTRUE(all.equal(r0_guardada, r0_nueva, check.attributes = FALSE)), "idénticos", "difieren"),
-    isTRUE(all.equal(r0_guardada, r0_nueva, check.attributes = FALSE)))
-stopifnot(all(sapply(VER, function(x) x$resultado == "OK")))   # discrepancia crítica: se detiene
-
-# =============================================================================
 # 3. FUNCIONES DE APOYO
 # =============================================================================
 fmt  <- function(x, k = 1) formatC(x, format = "f", digits = k, decimal.mark = ",", big.mark = ".")
@@ -179,7 +64,6 @@ w$dist4 <- w$E4_dist_P03                         # 5 km < 10 km < 15 km < 21 km
 w$dist2 <- factor(as.character(w$E4_dist_grupo), levels = c("15-21 km", "5-10 km"))
 w$puntaje <- w$E4_AUT9_puntaje
 w$nivel <- factor(w$E4_AUT9_nivel, levels = names(NIV_COL))
-C9N <- E4$C9N; ETQ9 <- E4$ETQ9
 
 # =============================================================================
 # 4. MUESTRA Y VARIABLES COMUNES
@@ -205,7 +89,7 @@ g <- w %>% count(dist4, edad = E4_edad_rango) %>% group_by(dist4) %>% mutate(p =
   scale_y_continuous(labels = function(x) paste0(100 * x, " %"), expand = c(0, 0)) +
   labs(title = "Rango de edad según la distancia competitiva habitual (P03)", x = NULL, y = "% dentro de cada distancia",
        caption = paste0("Base: ", N, " participantes. Las mayores de 45 años son más frecuentes en las distancias largas; por eso la edad se examina como posible factor de confusión en H1.")) + tema
-guardar_graf(g, "V2_01_edad_por_distancia", alto = 4)
+guardar_graf(g, "01_edad_por_distancia", alto = 4)
 
 # Puntaje 0-9 y conductas
 ok9 <- !is.na(w$puntaje); n9 <- sum(ok9); val("n_puntaje", n9); val("n_puntaje_falta", N - n9)
@@ -233,7 +117,7 @@ g <- ggplot(t_punt, aes(as.integer(as.character(puntaje)), n, fill = cut(as.inte
   labs(title = "Distribución del puntaje de autocuidado (0 a 9)", subtitle = sprintf("n = %d; media %s; mediana %s", n9, VAL$media9, VAL$med9),
        x = "Puntaje (cantidad de conductas)", y = "Participantes",
        caption = sprintf("Colores: niveles operativos del estudio (no son puntos de corte clínicos). %d participante sin puntaje (dijo que toma medidas preventivas pero no indicó cuáles).", N - n9)) + tema
-guardar_graf(g, "V2_02_puntaje_distribucion", alto = 3.8)
+guardar_graf(g, "02_puntaje_distribucion", alto = 3.8)
 
 g <- t_comp %>% mutate(conducta = factor(conducta, levels = rev(conducta)), p = cumplen / denominador) %>%
   ggplot(aes(p, conducta)) + geom_col(fill = AZUL, width = 0.6) +
@@ -242,7 +126,7 @@ g <- t_comp %>% mutate(conducta = factor(conducta, levels = rev(conducta)), p = 
   labs(title = "Conductas que componen el puntaje", x = "% de participantes que cumplen", y = NULL,
        caption = sprintf("Denominador: participantes con dato en esa conducta (%d, salvo P17: %d).", N, sum(!is.na(w$E4_C4_P17_medidas)))) + tema +
   theme(panel.grid.major.x = element_line(color = "#e6e6e6", linewidth = 0.3), panel.grid.major.y = element_blank())
-guardar_graf(g, "V2_03_conductas_9", alto = 3.8)
+guardar_graf(g, "03_conductas_9", alto = 3.8)
 
 # =============================================================================
 # 5. H1: DISTANCIA (4 categorías) Y PUNTAJE 0-9 -- SPEARMAN UNILATERAL
@@ -335,7 +219,7 @@ g <- h1 %>% count(dist4, nivel) %>% group_by(dist4) %>% mutate(p = n / sum(n), t
   scale_fill_manual(values = NIV_COL) + scale_y_continuous(labels = function(x) paste0(100 * x, " %"), expand = c(0, 0)) +
   labs(title = "Nivel de autocuidado según la distancia (descriptivo)", x = NULL, y = "% dentro de cada distancia",
        caption = paste0("n = ", n9, ". Los niveles son categorías operativas del estudio; el contraste usa el puntaje 0-9, no los niveles.")) + tema
-guardar_graf(g, "V2_05_H1_nivel_por_distancia", alto = 4)
+guardar_graf(g, "05_H1_nivel_por_distancia", alto = 4)
 
 res_h1 <- t_h1 %>% transmute(dist4 = factor(distancia, levels = levels(w$dist4)), media, mediana)
 g <- ggplot(h1, aes(dist4, puntaje)) +
@@ -347,7 +231,7 @@ g <- ggplot(h1, aes(dist4, puntaje)) +
   labs(title = "Puntaje de autocuidado por distancia: ¿la tendencia es creciente?", x = "Distancia competitiva habitual (P03)", y = "Puntaje (0 a 9)",
        size = "Participantes", caption = paste0("Círculos: cantidad de participantes con cada puntaje. Línea naranja: media. Raya negra: mediana. n = ", n9, ".")) +
   tema + theme(legend.position = "right", legend.title = element_text(size = 9, color = TXT2))
-guardar_graf(g, "V2_04_H1_puntaje_por_distancia", alto = 4.2)
+guardar_graf(g, "04_H1_puntaje_por_distancia", alto = 4.2)
 
 # =============================================================================
 # 6. H2: PRUEBA Z UNILATERAL DE DOS PROPORCIONES INDEPENDIENTES
@@ -365,7 +249,7 @@ esp <- chi2$expected
 t_h2 <- data.frame(grupo = rownames(tab2), consulta_si = as.integer(tab2[, "Sí"]), consulta_no = as.integer(tab2[, "No"]), total = as.integer(rowSums(tab2))) %>%
   mutate(pct_si = pc(consulta_si, total)) %>%
   bind_rows(data.frame(grupo = "Total", consulta_si = sum(tab2[, "Sí"]), consulta_no = sum(tab2[, "No"]), total = sum(tab2), pct_si = pc(sum(tab2[, "Sí"]), sum(tab2)))) %>%
-  mutate(proporcion_si_num = consulta_si / total)                      # v3: valor sin redondear
+  mutate(proporcion_si_num = consulta_si / total)
 guardar_tabla(t_h2, "H2_1_tabla_2x2_P10")
 t_h2e <- data.frame(grupo = rownames(esp), esperada_si = round(esp[, "Sí"], 1), esperada_no = round(esp[, "No"], 1), row.names = NULL)
 guardar_tabla(t_h2e, "H2_2_frecuencias_esperadas")
@@ -408,29 +292,28 @@ g <- data.frame(grupo = factor(c("5-10 km", "15-21 km"), levels = c("5-10 km", "
   scale_y_continuous(labels = function(x) paste0(100 * x, " %"), limits = c(0, 1), expand = c(0, 0)) +
   labs(title = "Acompañamiento profesional (P10 = Sí) según grupo de distancia", x = NULL, y = "% del grupo",
        caption = "Barras de error: IC 95 % de cada proporción (Clopper-Pearson), solo como referencia visual. El contraste compara las dos proporciones con la prueba Z.") + tema
-guardar_graf(g, "V2_06_H2_P10_por_grupo", alto = 3.8, ancho = 6.5)
+guardar_graf(g, "06_H2_P10_por_grupo", alto = 3.8, ancho = 6.5)
 
 # =============================================================================
 # 7. H3: PREVENCIÓN Y REHABILITACIÓN -- McNEMAR EXACTA UNILATERAL
 # =============================================================================
 CLAS <- c("Solo prevención", "Solo rehabilitación", "Ambas")
-w$V2_H3_clasificable <- as.integer(w$E4_P13_clase_general %in% CLAS)
-w$V2_H3_prevencion <- ifelse(w$V2_H3_clasificable == 1, as.integer(w$E4_P13_clase_general %in% c("Solo prevención", "Ambas")), NA_integer_)
-w$V2_H3_rehabilitacion <- ifelse(w$V2_H3_clasificable == 1, as.integer(w$E4_P13_clase_general %in% c("Solo rehabilitación", "Ambas")), NA_integer_)
-w$V2_H3_par <- ifelse(w$V2_H3_clasificable == 1, ifelse(w$V2_H3_prevencion == w$V2_H3_rehabilitacion, "Concordante", "Discordante"), NA_character_)
+w$H3_clasificable <- as.integer(w$E4_P13_clase_general %in% CLAS)
+w$H3_prevencion <- ifelse(w$H3_clasificable == 1, as.integer(w$E4_P13_clase_general %in% c("Solo prevención", "Ambas")), NA_integer_)
+w$H3_rehabilitacion <- ifelse(w$H3_clasificable == 1, as.integer(w$E4_P13_clase_general %in% c("Solo rehabilitación", "Ambas")), NA_integer_)
+w$H3_par <- ifelse(w$H3_clasificable == 1, ifelse(w$H3_prevencion == w$H3_rehabilitacion, "Concordante", "Discordante"), NA_character_)
 # Control de la regla de construcción
-stopifnot(all(w$V2_H3_prevencion[w$E4_P13_clase_general == "Ambas"] == 1), all(w$V2_H3_rehabilitacion[w$E4_P13_clase_general == "Ambas"] == 1),
-          all(is.na(w$V2_H3_prevencion[w$V2_H3_clasificable == 0])))
+stopifnot(all(w$H3_prevencion[w$E4_P13_clase_general == "Ambas"] == 1), all(w$H3_rehabilitacion[w$E4_P13_clase_general == "Ambas"] == 1),
+          all(is.na(w$H3_prevencion[w$H3_clasificable == 0])))
 
-ORD13 <- E4$ORD13
 t_h3f <- data.frame(categoria = ORD13, n = sapply(ORD13, function(k) sum(w$E4_P13_clase_general == k)), row.names = NULL) %>%
   mutate(pct_205 = pc(n, N), en_denominador_H3 = ifelse(categoria %in% CLAS, "Sí", "No"),
-         pct_clasificables = ifelse(categoria %in% CLAS, pc(n, sum(w$V2_H3_clasificable)), ""))
+         pct_clasificables = ifelse(categoria %in% CLAS, pc(n, sum(w$H3_clasificable)), ""))
 guardar_tabla(t_h3f, "H3_1_flujo_205_a_clasificables")
 for (i in seq_along(ORD13)) val(paste0("h3_cat", i), t_h3f$n[i])
 
-h3 <- w[w$V2_H3_clasificable == 1, ]
-n3 <- nrow(h3); tab3 <- table(Prevencion = factor(h3$V2_H3_prevencion, 1:0, c("Sí", "No")), Rehabilitacion = factor(h3$V2_H3_rehabilitacion, 1:0, c("Sí", "No")))
+h3 <- w[w$H3_clasificable == 1, ]
+n3 <- nrow(h3); tab3 <- table(Prevencion = factor(h3$H3_prevencion, 1:0, c("Sí", "No")), Rehabilitacion = factor(h3$H3_rehabilitacion, 1:0, c("Sí", "No")))
 a <- tab3["Sí", "Sí"]; b_solo_prev <- tab3["Sí", "No"]; c_solo_rehab <- tab3["No", "Sí"]; d0 <- tab3["No", "No"]
 nP <- a + b_solo_prev; nR <- a + c_solo_rehab; nd <- b_solo_prev + c_solo_rehab
 pP <- nP / n3; pR <- nR / n3; dif3 <- pR - pP
@@ -446,12 +329,21 @@ guardar_tabla(data.frame(finalidad = c("Prevención", "Rehabilitación"), solo_e
                          total = c(nP, nR), denominador = n3, pct = c(pc(nP, n3), pc(nR, n3)), proporcion_num = c(nP, nR) / n3), "H3_3_finalidades_agrupadas")
 # Complementario descriptivo: según P14 (sin contraste)
 t_h3l <- h3 %>% mutate(P14 = factor(U_P14_lesion, levels = c("Sí", "No", "Sí, No"))) %>% group_by(P14) %>%
-  summarise(n = n(), prevencion = sum(V2_H3_prevencion), rehabilitacion = sum(V2_H3_rehabilitacion), solo_prev = sum(E4_P13_clase_general == "Solo prevención"),
+  summarise(n = n(), prevencion = sum(H3_prevencion), rehabilitacion = sum(H3_rehabilitacion), solo_prev = sum(E4_P13_clase_general == "Solo prevención"),
             solo_rehab = sum(E4_P13_clase_general == "Solo rehabilitación"), ambas = sum(E4_P13_clase_general == "Ambas"), .groups = "drop") %>%
   mutate(pct_prev = pc(prevencion, n), pct_rehab = pc(rehabilitacion, n))
 guardar_tabla(t_h3l, "H3_4_finalidades_segun_P14_descriptivo")
-# Por profesional (menciones, descriptivo; se conserva de la v1)
-guardar_tabla(read_csv(file.path(tmp4, "tablas", "C7_P13_por_profesional.csv"), show_col_types = FALSE), "H3_5_P13_por_profesional")
+# Por profesional (menciones, descriptivo)
+# P13 por profesional (menciones; descriptivo)
+PROF13 <- c(kinesiologo = "Kinesiólogo", psicologo = "Psicólogo", nutricionista = "Nutricionista", psiquiatria = "Psiquiatría",
+            medico = "Médico", prof_ef = "Profesor de EF", otro = "Otro", ninguno = "Fila «Ninguno»")
+t_p13_prof <- do.call(rbind, lapply(names(PROF13), function(p) {
+  pv <- w[[paste0("P13_", p, "_prev")]]; rh <- w[[paste0("P13_", p, "_rehab")]]
+  data.frame(profesional = PROF13[[p]], solo_prevencion = sum(pv == 1 & rh == 0, na.rm = TRUE),
+             solo_rehabilitacion = sum(pv == 0 & rh == 1, na.rm = TRUE), ambas = sum(pv == 1 & rh == 1, na.rm = TRUE),
+             participantes_que_lo_marcan = sum(pv == 1 | rh == 1, na.rm = TRUE))
+}))
+guardar_tabla(t_p13_prof, "H3_5_P13_por_profesional")
 # Nota: si las 23 de la fila «Ninguno» se sumaran como «ninguna finalidad», el p-valor no cambia
 n3_con_ninguno <- n3 + sum(w$E4_P13_clase_general == ORD13[4])
 
@@ -467,7 +359,6 @@ val("h3_decision", ifelse(mc$p.value < ALFA, "Se rechaza H₀", "No se rechaza H
 val("h3_pR_con_ninguno", pc(nR, n3_con_ninguno)); val("h3_pP_con_ninguno", pc(nP, n3_con_ninguno))
 val("h3_lesion_n", t_h3l$n[t_h3l$P14 == "Sí"]); val("h3_lesion_prev", t_h3l$pct_prev[t_h3l$P14 == "Sí"]); val("h3_lesion_rehab", t_h3l$pct_rehab[t_h3l$P14 == "Sí"])
 val("h3_nolesion_n", t_h3l$n[t_h3l$P14 == "No"]); val("h3_nolesion_prev", t_h3l$pct_prev[t_h3l$P14 == "No"]); val("h3_nolesion_rehab", t_h3l$pct_rehab[t_h3l$P14 == "No"])
-val("h3_v1_binom_p", "1,000")
 
 ETQ_AMBAS <- sprintf("Ambas finalidades (las mismas %d en las dos barras)", a)
 g <- data.frame(finalidad = factor(rep(c("Prevención", "Rehabilitación"), each = 2), levels = c("Rehabilitación", "Prevención")),
@@ -485,7 +376,7 @@ g <- data.frame(finalidad = factor(rep(c("Prevención", "Rehabilitación"), each
        x = "% de participantes", y = NULL,
        caption = sprintf("Las dos barras comparten a las %d participantes que declaran ambas finalidades; por eso los porcentajes no suman 100 %%. La comparación entre finalidades depende solo de las barras claras (%d frente a %d).", a, b_solo_prev, c_solo_rehab)) +
   tema + theme(panel.grid.major.x = element_line(color = "#e6e6e6", linewidth = 0.3), panel.grid.major.y = element_blank())
-guardar_graf(g, "V2_07_H3_prevencion_vs_rehabilitacion", alto = 3.4)
+guardar_graf(g, "07_H3_prevencion_vs_rehabilitacion", alto = 3.4)
 
 # =============================================================================
 # 8. H4: TRES BINOMIALES EXACTAS UNILATERALES (sin ajuste por comparaciones múltiples)
@@ -541,7 +432,7 @@ bin_uni <- function(x, n) {
   list(x = x, n = n, p = x / n, p1 = bt$p.value, li1 = bt$conf.int[1], li = b2$conf.int[1], ls = b2$conf.int[2])
 }
 B4 <- list(H4.1 = bin_uni(x41, n18), H4.2 = bin_uni(x42, n21), H4.3 = bin_uni(x43, n43))
-TEMA <- c(H4.1 = "Prevención de lesiones (P18)", H4.2 = "Salud mental (P21)", H4.3 = "Suplementación (P26)")   # etiquetas del gráfico V2_09
+TEMA <- c(H4.1 = "Prevención de lesiones (P18)", H4.2 = "Salud mental (P21)", H4.3 = "Suplementación (P26)")   # etiquetas del gráfico 09
 TEMA_TAB <- c(H4.1 = "Fuente de información sobre prevención de lesiones (P18)", H4.2 = "Figura con la que trabaja su salud mental (P21)",
               H4.3 = "Persona que indicó el suplemento (P26)")
 t_h4 <- do.call(rbind, lapply(names(B4), function(k) { b <- B4[[k]]
@@ -573,7 +464,7 @@ g <- t_h41 %>% filter(fuente %in% names(P18V)) %>%
   labs(title = "P18: fuentes de información sobre prevención de lesiones", x = NULL, y = NULL,
        caption = "Izquierda: cuántas participantes eligen cada fuente (puede sumar más de 100 % porque se marcan varias). Derecha: qué parte de todas las marcas representa cada fuente (suma 100 %). H4.1 usa la base de participantes.") +
   tema + theme(panel.grid.major.y = element_blank(), strip.text = element_text(color = TXT, size = 9.5))
-guardar_graf(g, "V2_08_H4_P18_participantes_y_menciones", alto = 4.2, ancho = 8)
+guardar_graf(g, "08_H4_P18_participantes_y_menciones", alto = 4.2, ancho = 8)
 
 g <- data.frame(tema = factor(TEMA, levels = rev(TEMA)), p = sapply(B4, `[[`, "p"), li = sapply(B4, `[[`, "li"), ls = sapply(B4, `[[`, "ls"),
                 lab = sapply(B4, function(b) sprintf("%d de %d = %s", b$x, b$n, pc(b$x, b$n)))) %>%
@@ -585,7 +476,7 @@ g <- data.frame(tema = factor(TEMA, levels = rev(TEMA)), p = sapply(B4, `[[`, "p
   labs(title = "Proporción que menciona al running team o al entrenador, por tema", x = NULL, y = NULL,
        caption = "Punto: proporción observada. Barra: IC 95 % bilateral (Clopper-Pearson). Cada tema tiene su propia pregunta y su propio denominador; no se combinan.") +
   tema + theme(panel.grid.major.x = element_line(color = "#e6e6e6", linewidth = 0.3), panel.grid.major.y = element_blank())
-guardar_graf(g, "V2_09_H4_proporcion_por_tema", alto = 3.4)
+guardar_graf(g, "09_H4_proporcion_por_tema", alto = 3.4)
 
 # =============================================================================
 # 9. COMPROBACIÓN DE SUPUESTOS Y CONDICIONES (tablas resumen)
@@ -593,14 +484,14 @@ guardar_graf(g, "V2_09_H4_proporcion_por_tema", alto = 3.4)
 SUP <- rbind(
   data.frame(hipotesis = "H1", condicion = "Independencia entre observaciones", como = "Diseño: una respuesta por participante; anonimato", evidencia = "205 IDs sin duplicados; no puede descartarse respuesta repetida ni agrupamiento por running team", resultado = "Razonable, no verificable del todo"),
   data.frame(hipotesis = "H1", condicion = "Variables ordenables", como = "Valores posibles y observados", evidencia = sprintf("Distancia: 4 categorías ordenadas; puntaje: 0-9, observados %s a %s", VAL$min9, VAL$max9), resultado = "Cumple"),
-  data.frame(hipotesis = "H1", condicion = "Tendencia monotónica (para interpretar)", como = "Medias y medianas por distancia; gráfico V2_04", evidencia = sprintf("Medias %s / %s / %s / %s; medianas %s / %s / %s / %s", VAL$h1_media_5km, VAL$h1_media_10km, VAL$h1_media_15km, VAL$h1_media_21km, VAL$h1_med_5km, VAL$h1_med_10km, VAL$h1_med_15km, VAL$h1_med_21km), resultado = "Creciente en medias; sin inversiones marcadas"),
+  data.frame(hipotesis = "H1", condicion = "Tendencia monotónica (para interpretar)", como = "Medias y medianas por distancia; gráfico 04", evidencia = sprintf("Medias %s / %s / %s / %s; medianas %s / %s / %s / %s", VAL$h1_media_5km, VAL$h1_media_10km, VAL$h1_media_15km, VAL$h1_media_21km, VAL$h1_med_5km, VAL$h1_med_10km, VAL$h1_med_15km, VAL$h1_med_21km), resultado = "Creciente en medias; sin inversiones marcadas"),
   data.frame(hipotesis = "H1", condicion = "Empates", como = "Rangos promedio; cor.test(exact = FALSE); comprobación por permutación", evidencia = sprintf("4 valores de distancia y %s de puntaje para %d personas; p aproximado %s vs permutación %s", VAL$n_valores_puntaje, S1$n, VAL$h1_p1_4d, VAL$h1_p_perm), resultado = "Tratados correctamente"),
   data.frame(hipotesis = "H1", condicion = "Tamaño muestral y faltantes", como = "Casos completos en ambas variables", evidencia = sprintf("%d de %d (1 sin puntaje: P16 = Sí y P17 vacía)", S1$n, N), resultado = "Adecuado"),
   data.frame(hipotesis = "H1", condicion = "Normalidad", como = "No corresponde", evidencia = "Spearman no la requiere", resultado = "No se evalúa"),
   data.frame(hipotesis = "H2", condicion = "Independencia entre participantes y entre grupos", como = "Diseño", evidencia = "Cada participante está en un solo grupo según P03", resultado = "Razonable, no verificable del todo"),
   data.frame(hipotesis = "H2", condicion = "Respuesta dicotómica", como = "P10 Sí/No", evidencia = sprintf("205 de 205 con respuesta Sí o No"), resultado = "Cumple"),
   data.frame(hipotesis = "H2", condicion = "Frecuencias esperadas suficientes", como = "Totales de fila x columna / total", evidencia = sprintf("Mínima %s (todas > 5)", VAL$h2_esp_min), resultado = "Aproximación normal adecuada"),
-  data.frame(hipotesis = "H3", condicion = "Variables dicotómicas", como = "Regla de construcción de V2_H3_prevencion y V2_H3_rehabilitacion", evidencia = "Control automático en el código (Ambas = 1 en las dos)", resultado = "Cumple"),
+  data.frame(hipotesis = "H3", condicion = "Variables dicotómicas", como = "Regla de construcción de H3_prevencion y H3_rehabilitacion", evidencia = "Control automático en el código (Ambas = 1 en las dos)", resultado = "Cumple"),
   data.frame(hipotesis = "H3", condicion = "Apareamiento", como = "Ambas variables en la misma fila (misma participante)", evidencia = sprintf("%d participantes, cada una con su par (prevención, rehabilitación)", n3), resultado = "Cumple"),
   data.frame(hipotesis = "H3", condicion = "Independencia entre participantes", como = "Diseño", evidencia = "Igual que H1", resultado = "Razonable, no verificable del todo"),
   data.frame(hipotesis = "H3", condicion = "Pares discordantes", como = "Conteo", evidencia = sprintf("%d discordantes (%d solo prevención, %d solo rehabilitación)", nd, b_solo_prev, c_solo_rehab), resultado = "Hay información para la prueba"),
@@ -609,102 +500,6 @@ SUP <- rbind(
   data.frame(hipotesis = "H4", condicion = "Numerador y denominador", como = "Reglas de aplicabilidad por pregunta", evidencia = sprintf("%d/%d; %d/%d; %d/%d", x41, n18, x42, n21, x43, n43), resultado = "Verificados"),
   data.frame(hipotesis = "H4", condicion = "Independencia y probabilidad común", como = "Diseño", evidencia = "Muestra por conveniencia; posible agrupamiento por running team", resultado = "Supuesto de trabajo, no verificable"))
 guardar_tabla(SUP, "S1_supuestos_resumen")
-
-# =============================================================================
-# 10. VERIFICACIÓN DE LAS CIFRAS DE LA v1 (valores de la v1 escritos a mano solo para compararlos)
-# =============================================================================
-v1 <- tribble(
-  ~apartado, ~cifra, ~valor_v1, ~valor_recalculado,
-  "Muestra", "Participantes", "205", as.character(N),
-  "Muestra", "5 / 10 / 15 / 21 km", "22 / 110 / 38 / 35", paste(as.integer(table(w$dist4)), collapse = " / "),
-  "Muestra", "45 años o más (total)", "84 (41 %)", sprintf("%d (%s)", sum(w$EDAD_45_o_mas), pc(sum(w$EDAD_45_o_mas), N, 0)),
-  "Puntaje", "Puntajes válidos", "204", as.character(n9),
-  "Puntaje", "Media (DE)", "7,15 (1,52)", sprintf("%s (%s)", VAL$media9, VAL$de9),
-  "Puntaje", "Bajo / medio / alto", "27 / 78 / 99", paste(t_niv$n, collapse = " / "),
-  "Puntaje", "Apto físico al día", "197 de 205", sprintf("%d de %d", sum(w$E4_C2_apto_fisico == 1, na.rm = TRUE), sum(!is.na(w$E4_C2_apto_fisico))),
-  "Puntaje", "P17 medidas preventivas", "194 de 204", sprintf("%d de %d", sum(w$E4_C4_P17_medidas == 1, na.rm = TRUE), sum(!is.na(w$E4_C4_P17_medidas))),
-  "H1", "n en 15 km (EDA de H1)", "37 (en la muestra: 38)", sprintf("%s (en la muestra: %d)", VAL$h1_n_15km, sum(w$dist4 == "15 km")),
-  "H1", "Medias 5/10/15/21 km", "6,55 / 7,05 / 7,38 / 7,60", paste(VAL$h1_media_5km, VAL$h1_media_10km, VAL$h1_media_15km, VAL$h1_media_21km, sep = " / "),
-  "H1", "rho de Spearman", "0,219", VAL$h1_rho,
-  "H1", "IC 95 %", "0,082 a 0,347", paste(VAL$h1_li, "a", VAL$h1_ls),
-  "H1", "p unilateral", "< 0,001", sprintf("%s (%s)", VAL$h1_p1, VAL$h1_p1_4d),
-  "H1", "Descripción de la prueba", "«aproximación por t (hay empates)»", "Correcto: t sobre rangos promedio; se agrega comprobación por permutación",
-  "H2", "15-21 km: consulta", "55 de 73 (75,3 %)", sprintf("%d de %d (%s)", x1, n1, VAL$h2_p1),
-  "H2", "5-10 km: consulta", "102 de 132 (77,3 %)", sprintf("%d de %d (%s)", x2, n2, VAL$h2_p2),
-  "H2", "Diferencia (IC 95 %)", "-1,9 (-14,1 a 10,3)", sprintf("%s (%s a %s)", VAL$h2_dif, VAL$h2_ic_li, VAL$h2_ic_ls),
-  "H2", "Chi-cuadrado = Z²", "0,098", sprintf("%s (Z = %s; Z² = %s)", VAL$h2_chi2, VAL$h2_z, VAL$h2_z2),
-  "H2", "p unilateral", "0,623", VAL$h2_p,
-  "H2", "Esperada mínima", "17,1", VAL$h2_esp_min,
-  "H3", "Solo prevención / solo rehabilitación / ambas", "62 / 22 / 78", paste(b_solo_prev, c_solo_rehab, a, sep = " / "),
-  "H3", "Clasificables", "162", as.character(n3),
-  "H3", "Ninguno / Otro / Ninguno+prof. / vacía", "23 / 7 / 1 / 12", paste(t_h3f$n[c(4, 6, 7, 8)], collapse = " / "),
-  "H3", "Prevención (agrupada)", "140 (86,4 %) [cifra del pedido]", sprintf("%d (%s)", nP, VAL$h3_pP),
-  "H3", "Rehabilitación (agrupada)", "100 (61,7 %) [cifra del pedido]", sprintf("%d (%s)", nR, VAL$h3_pR),
-  "H4.1", "Responden P18 / mencionan coach o RT", "196 / 121", sprintf("%d / %d", n18, x41),
-  "H4.1", "Menciones totales / menciones coach o RT", "505 / 146", sprintf("%d / %s", tot_m18, VAL$h41_menc_crt),
-  "H4.2", "Denominador / entrenador", "110 / 26", sprintf("%d / %d", n21, x42),
-  "H4.3", "Denominador / entrenador o RT", "150 / 44", sprintf("%d / %d", n43, x43))
-v1_limpio <- sub(" \\[cifra del pedido\\]$", "", v1$valor_v1)
-# Control de PRESENTACIÓN (texto): compara la cifra tal como la escribió la v1 con el texto recalculado.
-# No es el control crítico; los controles numéricos con tolerancia están en la sección 10 bis (hoja V1).
-v1$coincide <- ifelse(startsWith(v1$valor_recalculado, v1_limpio), "Sí", "Revisar")
-v1$coincide[v1$cifra == "Descripción de la prueba"] <- "Sí (la descripción es correcta)"
-v1$tipo_control <- "Presentación (comparación de texto, no crítico)"
-guardar_tabla(v1, "V0_verificacion_cifras_v1")
-
-# =============================================================================
-# 10 bis. CONTROLES NUMÉRICOS v3 (con tolerancia; sin pruebas nuevas)
-#   a) Recalcula los 6 contrastes principales desde datos/base_analitica_v2.csv de forma
-#      independiente y los compara con los valores numéricos de este script (all.equal).
-#   b) Compara conteos enteros con las cifras de la v2 (tablas/valores_informe.csv).
-#   c) Comprueba que las decisiones no cambian respecto de la v2.
-#   d) Lista los textos que cambian entre v2 y v3 (cambios de presentación, no críticos).
-#   Una discrepancia crítica detiene el script; las diferencias de redondeo o de texto no.
-# =============================================================================
-TOL <- 1e-10
-ver_num <- function(control, esperado, observado, tol = TOL)
-  ver(control, format(esperado, digits = 15), format(observado, digits = 15),
-      isTRUE(all.equal(as.numeric(esperado), as.numeric(observado), tolerance = tol)),
-      tipo = "Recálculo numérico independiente (crítico)")
-bv2 <- read.csv(file.path(DIR_V2, "datos", "base_analitica_v2.csv"), fileEncoding = "UTF-8", na.strings = c("", "NA"))
-stopifnot(identical(as.character(bv2$ID), as.character(w$ID)))
-k1 <- !is.na(bv2$autocuidado_0a9)
-ct_b <- suppressWarnings(cor.test(bv2$distancia_P03_ord[k1], bv2$autocuidado_0a9[k1], method = "spearman", exact = FALSE, alternative = "greater"))
-ver_num("H1: rho de Spearman", unname(ct_b$estimate), S1$r)
-ver_num("H1: p unilateral", ct_b$p.value, S1$p1)
-tb2 <- table(factor(bv2$distancia_grupo, levels = c("15-21 km", "5-10 km")), factor(bv2$P10_consulta, levels = c("Sí", "No")))
-pt_b <- prop.test(tb2[, "Sí"], rowSums(tb2), alternative = "greater", correct = FALSE)
-ver_num("H2: Z (raíz con signo del estadístico de prop.test)", sign(pt_b$estimate[1] - pt_b$estimate[2]) * sqrt(unname(pt_b$statistic)), z)
-ver_num("H2: p unilateral", pt_b$p.value, p_z)
-kk3 <- bv2$V2_H3_clasificable == 1
-b_b <- sum(bv2$V2_H3_prevencion[kk3] == 1 & bv2$V2_H3_rehabilitacion[kk3] == 0)
-c_b <- sum(bv2$V2_H3_prevencion[kk3] == 0 & bv2$V2_H3_rehabilitacion[kk3] == 1)
-ver_num("H3: p McNemar exacta unilateral", binom.test(c_b, b_b + c_b, 0.5, alternative = "greater")$p.value, mc$p.value)
-ver_num("H3: diferencia pR - pP", (c_b - b_b) / sum(kk3), dif3)
-for (pp in list(c("H4.1", "H4_P18_coach_o_RT"), c("H4.2", "H4_P21_entrenador"), c("H4.3", "H4_P26_entrenador_o_RT"))) {
-  vv <- bv2[[pp[2]]]; xx <- sum(vv == "Menciona", na.rm = TRUE); nn <- sum(!is.na(vv))
-  ver_num(paste0(pp[1], ": p binomial exacta unilateral"), binom.test(xx, nn, 0.5, alternative = "greater")$p.value, B4[[pp[1]]]$p1)
-}
-VAL2 <- read_csv(file.path(DIR_V2, "tablas", "valores_informe.csv"), show_col_types = FALSE, col_types = cols(.default = col_character()))
-VAL2 <- setNames(VAL2$valor, VAL2$clave)
-for (cl in c("N", "n_puntaje", "h1_n", "h2_x1", "h2_n1", "h2_x2", "h2_n2", "h3_n", "h3_nP", "h3_nR", "h3_nd",
-             "h41_x", "h41_n", "h42_x", "h42_n", "h43_x", "h43_n", "h4_n_rech")) {
-  if (!is.null(VAL[[cl]]) && !is.na(VAL2[cl]))
-    ver(paste("Conteo igual a la v2:", cl), VAL2[cl], VAL[[cl]], identical(as.integer(VAL2[cl]), as.integer(VAL[[cl]])),
-        tipo = "Conteo frente a la v2 (crítico)")
-}
-for (cl in c("h1_decision", "h2_decision", "h3_decision", "h41_dec", "h42_dec", "h43_dec", "h4_global"))
-  ver(paste("Decisión igual a la v2:", cl), VAL2[cl], VAL[[cl]], identical(unname(VAL2[cl]), VAL[[cl]]), tipo = "Decisión frente a la v2 (crítico)")
-criticos <- do.call(rbind, VER); criticos <- criticos[criticos$critico == "Sí", ]
-if (any(criticos$resultado != "OK")) { print(criticos[criticos$resultado != "OK", ]); stop("Discrepancia crítica en los controles v3") }
-comunes <- intersect(names(VAL2), names(VAL))
-dif_txt <- comunes[VAL2[comunes] != unlist(VAL[comunes])]
-for (cl in dif_txt) ver(paste("Texto distinto v2 → v3:", cl), VAL2[cl], VAL[[cl]], FALSE, tipo = "Presentación v2 → v3 (informativo)",
-                        critico = FALSE, txt_no = "Cambio de presentación (el valor numérico se controla arriba)")
-for (cl in setdiff(names(VAL2), names(VAL))) ver(paste("Clave de la v2 renombrada o retirada:", cl), VAL2[cl], "(sin clave)", FALSE,
-                        tipo = "Presentación v2 → v3 (informativo)", critico = FALSE, txt_no = "Ver registro de cambios")
-for (cl in setdiff(names(VAL), names(VAL2))) ver(paste("Clave nueva en la v3:", cl), "(no existía)", VAL[[cl]], FALSE,
-                        tipo = "Presentación v2 → v3 (informativo)", critico = FALSE, txt_no = "Clave agregada")
 
 # =============================================================================
 # 11. SÍNTESIS
@@ -722,7 +517,7 @@ sint <- data.frame(
   prueba = c("Spearman unilateral", "Z de dos proporciones, unilateral", "McNemar exacta unilateral", "Binomial exacta unilateral", "Binomial exacta unilateral", "Binomial exacta unilateral", "Regla de decisión (sin prueba adicional)"),
   p_unilateral = c(VAL$h1_p1, VAL$h2_p, VAL$h3_p, VAL$h41_pval, VAL$h42_pval, VAL$h43_pval, ""),
   decision = c(VAL$h1_decision, VAL$h2_decision, VAL$h3_decision, VAL$h41_dec, VAL$h42_dec, VAL$h43_dec, VAL$h4_global),
-  # columnas numéricas (v3): valores sin redondear; las diferencias de H2 y H3 en proporción (no en puntos)
+  # columnas numéricas: valores sin redondear; las diferencias de H2 y H3 en proporción (no en puntos)
   n_num = c(S1$n, n1 + n2, n3, n18, n21, n43, NA),
   estimacion_num = c(S1$r, p1 - p2, dif3, B4$H4.1$p, B4$H4.2$p, B4$H4.3$p, n_rech4),
   IC95_li_num = c(S1$li, ic2[1], ic3[1], B4$H4.1$li, B4$H4.2$li, B4$H4.3$li, NA),
@@ -732,44 +527,20 @@ sint <- data.frame(
   p_unilateral_num = c(S1$p1, p_z, mc$p.value, B4$H4.1$p1, B4$H4.2$p1, B4$H4.3$p1, NA))
 sint$estadistico[3] <- sprintf("discordantes a favor de rehabilitación (de %d)", nd)
 sint$estadistico[1] <- sprintf("t (gl = %d)", S1$gl)
-guardar_tabla(sint, "R1_sintesis_v2")    # nombre de hoja conservado de la v2 (no se renombra)
+guardar_tabla(sint, "R1_sintesis")
+
 
 # =============================================================================
-# 12. BASE ANALÍTICA v2 (base de la Etapa 4 + columnas V2_) Y SALIDAS FINALES
+# 11. SALIDAS FINALES
 # =============================================================================
-base_v2 <- as.data.frame(jam_guardada)
-stopifnot(identical(base_v2$ID, w$ID))
-base_v2$V2_H3_clasificable <- w$V2_H3_clasificable
-base_v2$V2_H3_prevencion <- w$V2_H3_prevencion
-base_v2$V2_H3_rehabilitacion <- w$V2_H3_rehabilitacion
-base_v2$V2_H3_par <- w$V2_H3_par
-# v3: la base de la v2 no se reescribe; solo se comprueba que la reconstrucción es idéntica a la guardada.
-base_v2_guardada <- read.csv(file.path(DIR_V2, "datos", "base_analitica_v2.csv"), fileEncoding = "UTF-8", colClasses = "character", na.strings = "")
-ver("Base analítica v2 guardada = reconstrucción", "idénticas", ifelse(isTRUE(all.equal(base_v2_guardada, as.data.frame(lapply(base_v2, function(x) ifelse(is.na(x), NA, as.character(x)))), check.attributes = FALSE)), "idénticas", "difieren"),
-    isTRUE(all.equal(base_v2_guardada, as.data.frame(lapply(base_v2, function(x) ifelse(is.na(x), NA, as.character(x)))), check.attributes = FALSE)),
-    tipo = "Base v2 (informativo)", critico = FALSE, txt_no = "REVISAR (ver nota)")
-dic_v2 <- rbind(read_csv(file.path(RUTA_ETAPA4, "datos", "diccionario_base_jamovi.csv"), show_col_types = FALSE),
-  data.frame(variable = c("V2_H3_clasificable", "V2_H3_prevencion", "V2_H3_rehabilitacion", "V2_H3_par"),
-             descripcion = c("1 = P13 con propósito clasificable (Solo prevención, Solo rehabilitación o Ambas); 0 = resto (Ninguno, Otro, contradicción, grilla vacía)",
-                             "H3: 1 = declara prevención (Solo prevención o Ambas); 0 = Solo rehabilitación; vacío = no clasificable (no se convierte en 0)",
-                             "H3: 1 = declara rehabilitación (Solo rehabilitación o Ambas); 0 = Solo prevención; vacío = no clasificable (no se convierte en 0)",
-                             "H3: Concordante (Ambas) o Discordante (solo una finalidad); vacío = no clasificable")))
-# (el diccionario de la v2 tampoco se reescribe: datos/diccionario_base_v2.csv queda como está)
-
-VERDF <- do.call(rbind, VER); guardar_tabla(VERDF, "V1_verificacion_reproduccion_etapa4")
 valdf <- data.frame(clave = names(VAL), valor = unlist(VAL), row.names = NULL)
-write_csv(valdf, file.path(SALIDA, "tablas", "valores_informe_v3.csv"))
-# Registro de modificaciones: v2 (histórico) + cambios v3, si existe el archivo v3 en DIR_V2/v3/tablas
-reg <- file.path(DIR_V2, "tablas", "A_registro_modificaciones.csv")
-if (file.exists(reg)) TAB[["A_registro_modificaciones"]] <- read_csv(reg, show_col_types = FALSE)
-reg3 <- file.path(SALIDA, "tablas", "A2_cambios_v3.csv")
-if (file.exists(reg3)) TAB[["A2_cambios_v3"]] <- read_csv(reg3, show_col_types = FALSE)
+write_csv(valdf, file.path(SALIDA, "tablas", "valores_informe.csv"))
 DESC_HOJA <- c(
   M1_distancia_y_edad45 = "Muestra: distancia (P03) y edad 45 o más", M2_edad_por_distancia = "Muestra: rangos de edad (columna BG) por distancia",
   M3_distribucion_puntaje = "Distribución del puntaje 0-9", M4_niveles = "Niveles descriptivos 0-5 / 6-7 / 8-9", M5_conductas_9 = "Frecuencia de cada una de las 9 conductas",
   H1_1_puntaje_y_niveles_por_distancia = "H1: puntaje y niveles por distancia", H1_2_conductas_por_distancia = "H1: conductas por distancia (descriptivo; no mide contribución)",
   H1_3_rangos_promedio_distancia = "H1: rangos promedio de la distancia", H1_4_rangos_promedio_puntaje = "H1: rangos promedio del puntaje",
-  H1_5_complementarios = "H1: análisis complementarios ya existentes en la v2 (con columnas numéricas)", H1_6_edad2_por_distancia = "H1: edad en 2 grupos por distancia",
+  H1_5_complementarios = "H1: análisis complementarios (con columnas numéricas)", H1_6_edad2_por_distancia = "H1: edad en 2 grupos por distancia",
   H2_1_tabla_2x2_P10 = "H2: tabla 2x2 con P10", H2_2_frecuencias_esperadas = "H2: frecuencias esperadas", H2_3_P10_por_4_distancias = "H2: P10 en las 4 distancias (descriptivo)",
   H2_4_P11_profesionales_por_grupo = "H2: profesionales nombrados en P11", H2_5_P10_P11_P19_descriptivo = "H2: P10, P11 y P19 con sus denominadores (descriptivo)",
   H3_1_flujo_205_a_clasificables = "H3: de 205 a 162 clasificables", H3_2_tabla_apareada_2x2 = "H3: tabla apareada prevención x rehabilitación",
@@ -778,10 +549,7 @@ DESC_HOJA <- c(
   H4_2_P21_con_quien = "H4.2: figura con la que trabaja su salud mental (P21)", H4_3_P20_por_P21_aplicabilidad = "H4.2: aplicabilidad P20 x P21",
   H4_4_P26_indicado_por = "H4.3: persona que indicó el suplemento (P26)", H4_5_P24_por_P26_aplicabilidad = "H4.3: aplicabilidad P24 x P26",
   H4_6_binomiales_por_tema = "H4: binomiales por subhipótesis (con columnas numéricas)", S1_supuestos_resumen = "Supuestos por prueba",
-  V0_verificacion_cifras_v1 = "Control de presentación: cifras de la v1 frente al recálculo (texto)",
-  R1_sintesis_v2 = "Síntesis H1-H4 (columnas formateadas + numéricas). Nombre de la v2 conservado",
-  V1_verificacion_reproduccion_etapa4 = "Controles críticos (reproducción Etapa 4, recálculo numérico con tolerancia, conteos y decisiones frente a la v2) e informativos (textos v2 → v3)",
-  A_registro_modificaciones = "Registro de modificaciones de la v2 (histórico, sin cambios)", A2_cambios_v3 = "Cambios de la v3 (presentación / interpretación / cálculo)")
+  R1_sintesis = "Síntesis H1-H4 (columnas formateadas + numéricas)")
 nombres_completos <- c("LEEME", names(TAB))
 nombres_hoja <- substr(nombres_completos, 1, 31)
 stopifnot(!anyDuplicated(nombres_hoja))
@@ -789,21 +557,16 @@ lista_hojas <- data.frame(apartado = "Hoja", texto = sprintf("%s%s: %s", nombres
   ifelse(nchar(nombres_completos) > 31, sprintf(" (nombre completo: %s; Excel corta a 31 caracteres)", nombres_completos), ""),
   ifelse(nombres_completos == "LEEME", "esta hoja", ifelse(is.na(DESC_HOJA[nombres_completos]), "", DESC_HOJA[nombres_completos]))))
 leeme <- rbind(
-  data.frame(apartado = "Archivo", texto = c("Resultados de la versión 3 del informe (09/12/2026), generados por codigo/Informe_v3_H1_H4.R.",
-    "La v3 es una revisión y consolidación de la v2: no agrega pruebas, modelos, análisis de sensibilidad ni contrastes nuevos.",
-    "Resultados_v2_H1_H4.xlsx se conserva como respaldo en la carpeta etapa5_informe_v2.")),
+  data.frame(apartado = "Archivo", texto = "Resultados del informe final, generados por codigo/ejecutar_informe_final.R."),
   data.frame(apartado = "Métodos", texto = c("Todos los contrastes son unilaterales con alfa = 0,05 y sin ajuste por comparaciones múltiples (decisión del equipo).",
     "H1 Spearman; H2 Z de dos proporciones; H3 McNemar exacta; H4 tres binomiales exactas + regla de los tres temas.")),
   data.frame(apartado = "Columnas", texto = c("Las columnas de texto (por ejemplo «p_unilateral», «IC95») son de presentación: p < 0,001 se muestra «< 0,001» y 0,999 < p < 1 se muestra «> 0,999».",
     "Las columnas terminadas en _num guardan el valor sin redondear (proporciones en escala 0-1, no en %). Usar esas columnas para cualquier cálculo posterior.")),
-  data.frame(apartado = "Controles", texto = c("Hoja V1: controles críticos (si alguno falla, el script se detiene) e informativos (cambios de texto entre v2 y v3).",
-    "Hoja V0: control de presentación (texto) de las cifras de la v1; no es el control crítico.")),
-  data.frame(apartado = "Hojas", texto = sprintf("El archivo tiene %d hojas. Los nombres de más de 31 caracteres los recorta Excel; no se renombraron para mantener la correspondencia con los CSV de tablas/.", length(nombres_hoja))),
+  data.frame(apartado = "Hojas", texto = sprintf("El archivo tiene %d hojas. Los nombres de más de 31 caracteres los recorta Excel; se mantienen completos en los CSV de tablas/.", length(nombres_hoja))),
   lista_hojas)
 hojas <- c(list(LEEME = leeme), TAB)
 names(hojas) <- nombres_hoja
-write_xlsx(hojas, file.path(SALIDA, "Resultados_v3_H1_H4.xlsx"))
-writeLines(c(capture.output(sessionInfo()), "", "Log de la reproducción de la Etapa 4 (últimas líneas):", tail(log_e4, 5)),
-           file.path(SALIDA, "tablas", "log_sesion_R.txt"))
-cat("\nListo (v3). Controles críticos:", sum(VERDF$critico == "Sí" & VERDF$resultado == "OK"), "de", sum(VERDF$critico == "Sí"), "OK. H1 rho =", VAL$h1_rho, "p =", VAL$h1_p1, "| H2 Z =", VAL$h2_z, "p =", VAL$h2_p,
-    "| H3 McNemar p =", VAL$h3_p, "| H4:", n_rech4, "de 3 |", sum(grepl("^Sí", v1$coincide)), "de", nrow(v1), "cifras de la v1 coinciden\n")
+write_xlsx(hojas, file.path(SALIDA, "Resultados_H1_H4.xlsx"))
+writeLines(capture.output(sessionInfo()), file.path(SALIDA, "tablas", "log_sesion_R.txt"))
+cat("\nListo. H1 rho =", VAL$h1_rho, "p =", VAL$h1_p1, "| H2 Z =", VAL$h2_z, "p =", VAL$h2_p,
+    "| H3 McNemar p =", VAL$h3_p, "| H4:", n_rech4, "de 3 temas\n")
